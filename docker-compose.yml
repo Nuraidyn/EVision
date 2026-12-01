@@ -66,7 +66,9 @@ services:
       RATE_LIMIT_BURST: "20"
       RATE_LIMIT_REDIS_FAIL_OPEN: "0"
       AUTHZ_INTROSPECT_STRICT: "0"
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
       KNOWLEDGE_BASE_DIR: /app/knowledge_base
     volumes:
       - ./backend/fastapi_service:/app

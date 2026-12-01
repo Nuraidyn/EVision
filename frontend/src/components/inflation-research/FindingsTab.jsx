@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Bar } from "react-chartjs-2";
 import { Chart as ChartJS } from "chart.js/auto";
 
+import { useAssistantPageContext } from "../../context/AssistantContext";
 import { useI18n } from "../../context/I18nContext";
 import { useTheme } from "../../context/ThemeContext";
 import {
@@ -77,6 +78,36 @@ export default function FindingsTab({ benchmark }) {
 
   const contrasts = benchmark.contrasts.filter((c) => c.base_model === cModel);
   const contrastModels = MODELS.filter((m) => benchmark.contrasts.some((c) => c.base_model === m));
+
+  /* What the assistant sees: the selected panel/model and the numbers of the visible chart/table. */
+  useAssistantPageContext({
+    level: 1,
+    title: t("research.tab.findings"),
+    summary: [benchmark.panels[panel]?.label || panel, benchmark.base_models[activeModel] || activeModel].join(", "),
+    state: {
+      headline_findings: ["h1", "h2", "h3"].map((k) => t(`research.findings.${k}`)),
+      panel,
+      panel_label: benchmark.panels[panel]?.label || null,
+      panel_status: benchmark.panels[panel]?.status || null,
+      base_model: activeModel,
+      calibration_error_pp_by_method_and_h: Object.fromEntries(
+        ceData.datasets.map((d) => [d.label, Object.fromEntries(HORIZONS.map((h, i) => [h, d.data[i]]))])
+      ),
+      contrasts_base_model: cModel,
+      contrasts: contrasts.slice(0, 12).map((c) => ({
+        panel: c.panel,
+        contrast: c.contrast,
+        h: c.h,
+        diff_pp: c.diff_pp,
+        ci_pp: [c.ci_lo_pp, c.ci_hi_pp],
+        p_holm: c.p_holm,
+        mde_pp: c.mde_pp,
+        verdict: c.verdict,
+        status: c.status,
+      })),
+      mde_limit_pp: benchmark.mde_limit_pp,
+    },
+  });
 
   const options = {
     responsive: true,

@@ -3,6 +3,8 @@ import { Line } from "react-chartjs-2";
 import { Chart as ChartJS } from "chart.js/auto";
 
 import { createForecast, fetchLatestForecast, fetchObservationsWithMeta } from "../api/analyticsApi";
+import { sig } from "../api/assistantApi";
+import { useAssistantPageContext } from "../context/AssistantContext";
 import { useI18n } from "../context/I18nContext";
 import { useTheme } from "../context/ThemeContext";
 
@@ -423,6 +425,39 @@ export default function ForecastPanel({
   const anomalyYears = forecast?.anomaly_years ?? [];
   const modelComparison = forecast?.model_comparison ?? [];
   const confidenceScore = forecast?.confidence_score ?? null;
+
+  /* What the assistant sees: the selection and the forecast summary shown on screen. */
+  useAssistantPageContext({
+    title: t("assistant.route./forecast"),
+    summary: [country, indicatorLabelMap[indicator] || indicator, forecast ? `${forecast.horizon_years}y` : ""]
+      .filter(Boolean)
+      .join(", "),
+    state: {
+      page: "forecast",
+      can_access: Boolean(canAccess),
+      country,
+      country_name: countryLabelMap[country] || null,
+      indicator,
+      indicator_name: indicatorLabelMap[indicator] || null,
+      horizon_years_selected: horizon,
+      history_window: historyWindow,
+      forecast_loaded: Boolean(forecast),
+      ...(forecast && {
+        model: forecast.model_name || null,
+        trend: trendDir,
+        confidence_score: sig(confidenceScore),
+        last_actual: summary ? [summary.lastHistory.year, sig(summary.lastHistory.value)] : null,
+        forecast_points: (forecast.points || []).slice(0, 20).map((p) => ({
+          year: p.year,
+          value: sig(p.value),
+          lower: sig(p.lower),
+          upper: sig(p.upper),
+        })),
+        change_to_last_forecast_pct: summary ? sig(summary.percentChange, 3) : null,
+        backtest_metrics: parsedMetrics || null,
+      }),
+    },
+  });
 
   /* Year where historical ends and forecast begins */
   const forecastStartYear = forecast?.points?.[0]?.year ?? null;

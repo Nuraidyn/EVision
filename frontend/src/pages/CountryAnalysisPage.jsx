@@ -1,7 +1,8 @@
 import React, { useCallback, useContext, useMemo, useState } from "react";
 
 import { fetchObservationsWithMeta } from "../api/analyticsApi";
-import ChartInsightAgent from "../components/ChartInsightAgent";
+import { seriesSummary } from "../api/assistantApi";
+import AskAssistantPanel from "../components/assistant/AskAssistantPanel";
 import ChoroplethMap from "../components/ChoroplethMap";
 import ComparisonDashboard from "../components/ComparisonDashboard";
 import CountryMultiSelect from "../components/CountryMultiSelect";
@@ -11,6 +12,7 @@ import WorkspaceActionBar from "../components/WorkspaceActionBar";
 import AIInsightPreview from "../components/landing/AIInsightPreview";
 import AnalyticsPreview from "../components/landing/AnalyticsPreview";
 import { useAnalysis } from "../context/AnalysisContext";
+import { useAssistantPageContext } from "../context/AssistantContext";
 import AuthContext from "../context/AuthContext";
 import { useI18n } from "../context/I18nContext";
 import { useUI } from "../context/UIContext";
@@ -61,6 +63,33 @@ export default function CountryAnalysisPage() {
     }
     return [];
   }, [selectedIndicators]);
+
+  /* What the assistant sees: the selection and a compact summary of each loaded series. */
+  const indicatorLabel = useCallback(
+    (code) => {
+      const ind = indicators.find((i) => i.code === code);
+      return ind ? ind.label || ind.name || code : code;
+    },
+    [indicators]
+  );
+  useAssistantPageContext({
+    title: t("assistant.route./compare"),
+    summary: selectedCountries.length ? `${selectedCountries.join(", ")} · ${startYear}–${endYear}` : "",
+    state: {
+      page: "compare",
+      signed_in: Boolean(user),
+      selected_countries: selectedCountries,
+      selected_indicators: selectedIndicators.map(indicatorLabel),
+      years: [startYear, endYear],
+      chart_type: chartType,
+      comparison_loaded: datasets.length > 0,
+      series: datasets.map((d) => ({
+        indicator: indicatorLabel(d.indicator),
+        by_country: Object.fromEntries(d.series.map((s) => [s.country, seriesSummary(s.data)])),
+      })),
+      series_format: "n points; first/last/min/max as [year, value]",
+    },
+  });
 
   const yearOptions = useMemo(() => {
     const options = [];
@@ -312,11 +341,9 @@ export default function CountryAnalysisPage() {
       <div className="section-divider" aria-hidden="true" />
 
       <AIInsightPreview>
-        <ChartInsightAgent
-          datasets={datasets}
-          indicators={indicators}
-          startYear={startYear}
-          endYear={endYear}
+        <AskAssistantPanel
+          hasData={datasets.length > 0}
+          questions={[t("assistant.suggest./compare.1"), t("assistant.suggest./compare.2")]}
         />
       </AIInsightPreview>
 

@@ -3,7 +3,9 @@ import { Link, useInRouterContext } from "react-router-dom";
 import { Line } from "react-chartjs-2";
 import { Chart as ChartJS } from "chart.js/auto";
 
+import { sig } from "../api/assistantApi";
 import { fetchCalibratedForecast, listInflationCountries } from "../api/inflationApi";
+import { useAssistantPageContext } from "../context/AssistantContext";
 import { useI18n } from "../context/I18nContext";
 import { useTheme } from "../context/ThemeContext";
 
@@ -85,7 +87,8 @@ export const buildChartData = (data, labels) => {
 const fmtPct = (v, digits = 2) => (typeof v === "number" ? `${v > 0 ? "+" : ""}${v.toFixed(digits)}%` : "—");
 const isCanceled = (err) => err?.code === "ERR_CANCELED" || err?.name === "CanceledError";
 
-export default function InflationIntervalsPage() {
+/* assistantLevel: 0 as its own page, 1 when embedded as a tab of the research page */
+export default function InflationIntervalsPage({ assistantLevel = 0 }) {
   const { t } = useI18n();
   const { theme } = useTheme();
   const inRouter = useInRouterContext();
@@ -172,6 +175,34 @@ export default function InflationIntervalsPage() {
       ? cal.empirical_coverage - cal.nominal
       : null;
   const hasData = Boolean(chartData && result?.forecast);
+
+  /* What the assistant sees: selection and the numbers shown on screen (no history series). */
+  useAssistantPageContext({
+    level: assistantLevel,
+    title: assistantLevel ? t("research.tab.forecast") : t("assistant.route./inflation-intervals"),
+    summary: country ? `${country}, h=${horizon}` : "",
+    state: {
+      view: "calibrated_inflation_forecast",
+      country,
+      country_name: countries.find((c) => c.code === country)?.name || null,
+      horizon_months: horizon,
+      level: LEVEL,
+      unit: "cumulative log CPI growth in percent over the horizon",
+      ...(hasData && {
+        as_of: result.as_of,
+        forecast: { point: sig(result.forecast.point), lower: sig(result.forecast.lower), upper: sig(result.forecast.upper) },
+        backtest: cal
+          ? {
+              nominal_coverage: cal.nominal,
+              empirical_coverage: sig(cal.empirical_coverage),
+              n_eval: cal.n_eval,
+              mean_width_pp: sig(cal.mean_width),
+            }
+          : null,
+        notes: Array.isArray(result.notes) ? result.notes.slice(0, 5) : [],
+      }),
+    },
+  });
 
   return (
     <section className="panel-wide">

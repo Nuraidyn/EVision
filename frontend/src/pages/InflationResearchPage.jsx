@@ -6,6 +6,7 @@ import ExplainTab from "../components/inflation-research/ExplainTab";
 import FindingsTab from "../components/inflation-research/FindingsTab";
 import MethodsComparedTab from "../components/inflation-research/MethodsComparedTab";
 import { Disclaimer, ErrorBox, isCanceled } from "../components/inflation-research/shared";
+import { useAssistantPageContext } from "../context/AssistantContext";
 import { useI18n } from "../context/I18nContext";
 import InflationIntervalsPage from "./InflationIntervalsPage";
 
@@ -32,6 +33,11 @@ export default function InflationResearchPage() {
       });
     return () => ctrl.abort();
   }, []);
+
+  useAssistantPageContext({
+    title: t("assistant.route./inflation-research"),
+    state: { page: "inflation_research", tab, tabs: TABS },
+  });
 
   /* country code -> UNCTAD record, used for the badge on every country selector */
   const commodity = useMemo(
@@ -66,7 +72,7 @@ export default function InflationResearchPage() {
       </div>
 
       <div className="mt-4" role="tabpanel" aria-labelledby={`rtab-${tab}`}>
-        {tab === "forecast" && <InflationIntervalsPage />}
+        {tab === "forecast" && <InflationIntervalsPage assistantLevel={1} />}
         {tab === "methods" && <MethodsComparedTab countries={countries} commodity={commodity} />}
         {tab === "findings" &&
           (benchmark ? (

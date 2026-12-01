@@ -3,7 +3,7 @@ import { useI18n } from "../../context/I18nContext";
 import { useReveal } from "../../hooks/useReveal";
 
 /**
- * Section wrapper for ChartInsightAgent.
+ * Section wrapper for the "ask the assistant about this chart" panel on the Compare page.
  * Receives the agent as children so we don't duplicate logic.
  */
 export default function AIInsightPreview({ children }) {

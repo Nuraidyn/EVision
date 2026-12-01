@@ -9,6 +9,7 @@ import React, { useState } from "react";
 
 import { useI18n } from "../context/I18nContext";
 import { useAnalysis } from "../context/AnalysisContext";
+import { useAssistantPageContext } from "../context/AssistantContext";
 import IncomeForm from "../components/income-analysis/IncomeForm";
 import ResultSummary from "../components/income-analysis/ResultSummary";
 import FinancialAdvisorChat from "../components/income-analysis/FinancialAdvisorChat";
@@ -27,6 +28,21 @@ export default function IncomeAnalysisPage() {
   const { countries } = useAnalysis();
   const [results, setResults] = useState(null);
   const [formData, setFormData] = useState(null);
+
+  /* The assistant sees only aggregate, non-identifying results: no amounts, age, country or profession. */
+  useAssistantPageContext({
+    title: t("assistant.route./income-analysis"),
+    state: {
+      page: "income_analysis",
+      results_shown: Boolean(results),
+      ...(results && {
+        savings_rate_pct: Math.round(results.savingsRate),
+        financial_status: results.financialStatus,
+        status_rule: "deficit if expenses exceed income; stable if savings rate < 20%; strong otherwise",
+      }),
+      privacy_note: "income, expenses, age and other inputs are not shared with the assistant",
+    },
+  });
 
   function handleSubmit(data) {
     const netSavings      = calcSavings(data.monthlyIncome, data.monthlyExpenses);

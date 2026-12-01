@@ -1,6 +1,6 @@
 # EVision AI
 
-**AI-powered economic analysis platform.** Compare macroeconomic indicators across countries, forecast trends, and get intelligent explanations — powered by LLM + RAG.
+**AI-powered economic analysis platform.** Compare macroeconomic indicators across countries, forecast trends, and get explanations from an LLM assistant that sees the page you are on.
 
 Supports three languages: **English · Русский · Қазақша**
 
@@ -8,30 +8,28 @@ Supports three languages: **English · Русский · Қазақша**
 
 ## What Makes It AI
 
-### AI Economic Mentor
-A full ChatGPT-style interface for economic analysis. Ask anything about the data you're viewing — the AI answers with structured insights grounded in a curated economic knowledge base.
+### AI assistant (every page)
+A chat button at the bottom right of every page opens the EVision assistant. It knows which page
+you are on and what the page shows (each page publishes a small JSON state: selected country,
+horizon, method, the key numbers on screen), explains the page and the data, and points to other
+pages ("where do I find X"). The context sent is shown in the widget ("Context: Inflation research ›
+Methods compared › KZ, h=3").
 
-**How it works (RAG pipeline):**
 ```
-Your question
+Your question + last 10 turns + page context {route, title, language, state}
      │
      ▼
-RAG Retriever          sentence-transformers all-MiniLM-L6-v2
-     │ top-4 chunks     cosine similarity over 9 economic knowledge files
+System prompt          rules (answer in en/ru/kk, use only numbers from the page state,
+     │                 say when unknown, no financial advice) + page catalogue + knowledge notes
      ▼
-Context Builder        rolling 6-msg history + live chart data + retrieved chunks
-     │
+LLM                    OpenAI-compatible endpoint (OPENAI_BASE_URL / OPENAI_MODEL)
+     │                 reasoning models supported: <think> stripped, retry on length
      ▼
-LLM (Llama 3.3 70B)   via OpenRouter — OpenAI-compatible API
-     │
-     ▼
-Structured response    { summary, insights[], limitations, suggested_next_steps[] }
+Plain answer           POST /api/v1/assistant/chat
 ```
 
-RAG is chosen over fine-tuning: knowledge lives in editable markdown files, updates require no retraining, and retrieved chunks are fully transparent.
-
-### Chart Insight Agent
-Embedded in the analysis workspace — ask a question about any chart and receive an AI explanation using OpenAI (`gpt-4o-mini`) or Google Gemini (`gemini-2.5-flash`). Falls back to a local statistical summary if no API key is configured.
+Anonymous visitors get a small hourly quota; signed-in users with the accepted agreement a larger
+one. Without `OPENAI_API_KEY` the endpoint answers 503 and the rest of the site keeps working.
 
 ---
 
@@ -42,8 +40,7 @@ Embedded in the analysis workspace — ask a question about any chart and receiv
 | **Country comparison** | 30+ indicators (GDP, inflation, unemployment, trade, demographics) across any countries |
 | **Forecasting** | Linear trend with 95% confidence intervals, backtest (MAE/RMSE), 1–20 year horizon |
 | **Income inequality** | Lorenz curves, Gini coefficient, country rankings and trends over time |
-| **AI Mentor** | Full conversational AI with session memory, follow-up suggestions, and report export |
-| **Chart Insight** | Per-chart AI explanations inline with the analysis |
+| **AI assistant** | Floating chat on every page that sees the page context and explains the data on screen |
 | **Saved presets** | Save and reload your analysis configurations |
 | **Calibrated inflation intervals** | Monthly inflation forecasts for 13 emerging economies, 11 of which are commodity-dependent by the UNCTAD 60% criterion (commodities at least 60% of merchandise exports, 2021-2023), with conformally calibrated intervals (ACI) and the measured backtest coverage next to the nominal level (`/inflation-intervals`). ACI is used because adaptive calibration was better calibrated than a calibration done once; the thesis benchmark did not establish that it beats a rolling window (see `docs/thesis/results-holdout-v1.md`) |
 
@@ -107,7 +104,7 @@ working. The endpoint is public like the other inflation routes and has an in-pr
 | Layer | Technologies |
 |---|---|
 | Frontend | React 18, Vite, Tailwind CSS, Chart.js |
-| AI / LLM | OpenRouter (Llama 3.3 70B), OpenAI, Google Gemini, sentence-transformers |
+| AI / LLM | OpenAI-compatible endpoint (LiteLLM proxy), Google Gemini and Groq for the chart and income explainers |
 | Analytics backend | FastAPI + SQLAlchemy |
 | Auth backend | Django 4 + DRF + SimpleJWT |
 | Database | PostgreSQL (Docker) / SQLite (local) |
@@ -125,13 +122,13 @@ Two backends with separate responsibilities:
               │                               │
         Django :8000                    FastAPI :8001
         Auth · JWT · Presets            Analytics · Forecast
-                                        AI Mentor · Chart Explain
+                                        AI assistant · Chart Explain
               └───────────────┬───────────────┘
                               │
                          PostgreSQL
 ```
 
-FastAPI validates JWTs by introspecting Django's `/api/auth/introspect` endpoint. All AI and analytics endpoints require a valid JWT + accepted data agreement.
+FastAPI validates JWTs by introspecting Django's `/api/auth/introspect` endpoint. Analytics endpoints require a valid JWT + accepted data agreement; the assistant and the inflation endpoints are public with in-process quotas.
 
 ---
 
@@ -157,8 +154,7 @@ Services: Frontend `http://localhost:5173` · Django `http://127.0.0.1:8000/api`
 
 | Variable | Service | Purpose |
 |---|---|---|
-| `OPENROUTER_API_KEY` | FastAPI | LLM for AI Mentor (Llama 3.3 70B) |
-| `OPENAI_API_KEY` | FastAPI | Chart explanations via GPT-4o-mini |
+| `OPENAI_API_KEY` | FastAPI | OpenAI-compatible endpoint (with `OPENAI_BASE_URL`, `OPENAI_MODEL`) for the platform assistant, the inflation explanation layer and chart explanations |
 | `GEMINI_API_KEY` | FastAPI | Chart explanations via Gemini |
 | `CHART_EXPLAIN_PROVIDER` | FastAPI | `openai` / `gemini` / `auto` |
 | `DJANGO_SECRET_KEY` | Both | JWT signing secret — change in production |
@@ -168,13 +164,12 @@ See `.env.example` for the full list.
 
 ---
 
-## AI Mentor Knowledge Base
+## Assistant knowledge notes
 
-Nine curated economic markdown files power the RAG retriever:
-
-`gdp.md` · `inflation.md` · `unemployment.md` · `gini_lorenz.md` · `trade_balance.md` · `demographics.md` · `chart_reading.md` · `forecasting_limitations.md` · `indicator_relationships.md`
-
-Each file is chunked (~300 words, 50-word overlap), embedded at startup with `all-MiniLM-L6-v2`, and stored as a normalized numpy matrix in memory — no vector database required. To update knowledge: edit a markdown file and restart FastAPI, or call `POST /api/v1/ai/reindex` (admin only).
+The markdown files in `knowledge_base/` (GDP, inflation, Gini/Lorenz, demographics, chart reading,
+forecasting limitations, indicator relationships) are background notes for the assistant. The two
+files with the largest word overlap with the question are added to the prompt (no embedding model
+or vector database). Edit a file and restart FastAPI to update them.
 
 ---
 

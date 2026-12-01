@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 
 import { explainInflation } from "../../api/inflationApi";
+import { useAssistantPageContext } from "../../context/AssistantContext";
 import { useI18n } from "../../context/I18nContext";
 import { CountrySelect, HorizonButtons, StatusChip, apiLanguage, pct1 } from "./shared";
 
@@ -106,6 +107,37 @@ export default function ExplainTab({ countries, commodity, benchmark }) {
   const g2 = row("v2", "grounded");
   const u2 = row("v2", "ungrounded");
   const shown = ["grounded", "ungrounded"].filter((k) => results[k]);
+
+  /* What the assistant sees: the selection and, if asked, the checked answers' verdicts. */
+  useAssistantPageContext({
+    level: 1,
+    title: t("research.tab.explain"),
+    summary: selected ? `${selected}, h=${horizon}` : "",
+    state: {
+      country: selected,
+      horizon_months: horizon,
+      question_type: question,
+      answer_language: lang,
+      mode: grounded ? "grounded" : "ungrounded",
+      results: Object.fromEntries(
+        shown.map((k) => [
+          k,
+          {
+            numeric_check_faithful: results[k].check?.checked ? Boolean(results[k].check.faithful) : null,
+            numbers_claimed: results[k].check?.n_claimed ?? null,
+            numbers_unmatched: results[k].check?.n_unmatched ?? null,
+            reference_forecast: results[k].reference?.forecast || null,
+            reference_empirical_coverage: results[k].reference?.empirical_coverage ?? null,
+          },
+        ])
+      ),
+      offline_evaluation:
+        g2 && u2
+          ? { grounded_faithful_rate_v2: g2.faithful_rate, grounded_faithful_rate_v1: g1?.faithful_rate ?? null,
+              ungrounded_faithful_rate_v2: u2.faithful_rate, n_grounded: g2.n, n_ungrounded: u2.n }
+          : null,
+    },
+  });
 
   return (
     <section className="panel-wide" data-testid="tab-explain">

@@ -13,6 +13,7 @@ import json
 from typing import Protocol
 
 from app.services.inflation_calibration import COUNTRY_NAMES, calibrated_forecast
+from app.services.llm_client import OpenAICompatibleClient
 
 LANGUAGES = ("en", "ru", "kk")
 QUESTION_TYPES = ("T1", "T2", "T3")
@@ -66,48 +67,15 @@ class LLMClient(Protocol):
     def complete(self, system_prompt: str, user_prompt: str) -> str: ...
 
 
-class OpenAIClient:
+class OpenAIClient(OpenAICompatibleClient):
     """OpenAI-compatible chat endpoint (here the LiteLLM proxy): OPENAI_BASE_URL, OPENAI_API_KEY and
-    OPENAI_MODEL from app.core.config. Deterministic sampling. Not used by any test."""
+    OPENAI_MODEL from app.core.config. Deterministic sampling (temperature 0); a reasoning model can
+    spend the whole budget on thinking, so the budget is doubled on ``finish_reason == "length"``
+    up to ``max_attempts`` calls. The implementation lives in app.services.llm_client and is shared
+    with the platform assistant. Not used by any test."""
 
     def __init__(self, max_tokens: int = 8000, timeout: float = 300.0, max_attempts: int = 3) -> None:
-        self.max_tokens = max_tokens
-        self.timeout = timeout
-        self.max_attempts = max_attempts  # 1 = never raise the token budget (used by the API endpoint)
-
-    def complete(self, system_prompt: str, user_prompt: str) -> str:
-        import re
-
-        import httpx
-
-        from app.core.config import OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL
-
-        if not OPENAI_API_KEY:
-            raise RuntimeError("OPENAI_API_KEY is not configured")
-        budget = self.max_tokens
-        for _ in range(self.max_attempts):  # a reasoning model can spend the whole budget on thinking: retry with 2x
-            r = httpx.post(
-                f"{OPENAI_BASE_URL.rstrip('/')}/chat/completions",
-                headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
-                json={
-                    "model": OPENAI_MODEL,
-                    "messages": [{"role": "system", "content": system_prompt},
-                                 {"role": "user", "content": user_prompt}],
-                    "temperature": 0,
-                    "max_tokens": budget,
-                },
-                timeout=self.timeout,
-            )
-            r.raise_for_status()
-            choice = r.json()["choices"][0]
-            text = (choice["message"].get("content") or "").strip()
-            text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()  # reasoning models
-            if text and choice.get("finish_reason") != "length":
-                return text
-            if choice.get("finish_reason") != "length":
-                break
-            budget *= 2
-        raise RuntimeError(f"LLM returned no usable answer (finish_reason={choice.get('finish_reason')}, max_tokens={budget})")
+        super().__init__(max_tokens=max_tokens, timeout=timeout, max_attempts=max_attempts, temperature=0.0)
 
 
 def tool_payload(country: str, horizon: int, level: float = LEVEL) -> dict:

@@ -8,6 +8,7 @@ import HowItWorks from "../components/landing/HowItWorks";
 import NewsSection from "../components/landing/NewsSection";
 import TrustStrip from "../components/landing/TrustStrip";
 import AuthContext from "../context/AuthContext";
+import { useAssistantPageContext } from "../context/AssistantContext";
 import { useI18n } from "../context/I18nContext";
 import { useUI } from "../context/UIContext";
 
@@ -16,6 +17,11 @@ export default function Home() {
   const { user } = useContext(AuthContext);
   const { openAuthModal } = useUI();
   const navigate = useNavigate();
+
+  useAssistantPageContext({
+    title: t("assistant.route./"),
+    state: { page: "home", signed_in: Boolean(user), sections: ["hero", "features", "how_it_works", "news", "call_to_action"] },
+  });
 
   const goToAnalysis = useCallback(() => {
     navigate("/compare");

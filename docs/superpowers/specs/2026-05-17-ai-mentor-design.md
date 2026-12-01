@@ -1,5 +1,7 @@
 # AI Economic Mentor — Design Spec
 
+> **Superseded (2026-12-01):** the AI Mentor was replaced by the floating platform assistant. Current design: `docs/ai-architecture.md`. This document is kept as history.
+
 **Date:** 2026-05-17  
 **Status:** Approved  
 **Approach:** Option A — Monolithic AI Service

@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Line } from "react-chartjs-2";
 import { Chart as ChartJS } from "chart.js/auto";
 
+import { sig } from "../../api/assistantApi";
 import { fetchInflationCompare } from "../../api/inflationApi";
+import { useAssistantPageContext } from "../../context/AssistantContext";
 import { useI18n } from "../../context/I18nContext";
 import { useTheme } from "../../context/ThemeContext";
 import {
@@ -127,6 +129,34 @@ export default function MethodsComparedTab({ countries, commodity }) {
     () => (data ? buildRunningData(data.methods, data.level, t("research.methods.nominalLine")) : null),
     [data, t]
   );
+
+  /* What the assistant sees: selection and the three method cards (no series). */
+  useAssistantPageContext({
+    level: 1,
+    title: t("research.tab.methods"),
+    summary: country ? `${country}, h=${horizon}` : "",
+    state: {
+      country,
+      country_name: countries.find((c) => c.code === country)?.name || null,
+      horizon_months: horizon,
+      selected_method: method,
+      ...(data && {
+        nominal_level: data.level,
+        warmup: data.warmup,
+        methods: Object.fromEntries(
+          METHODS.filter((m) => data.methods?.[m]).map((m) => [
+            m,
+            {
+              empirical_coverage: sig(data.methods[m].coverage),
+              calibration_error_pp: sig(data.methods[m].calibration_error * 100, 3),
+              mean_width_pp: sig(data.methods[m].mean_width),
+              n_eval: data.methods[m].n_eval,
+            },
+          ])
+        ),
+      }),
+    },
+  });
 
   const options = (yTitle) => ({
     responsive: true,

@@ -68,27 +68,20 @@ GROQ_TIMEOUT_SECONDS = float(os.getenv("GROQ_TIMEOUT_SECONDS", "20"))
 CHART_EXPLAIN_MAX_COUNTRIES = int(os.getenv("CHART_EXPLAIN_MAX_COUNTRIES", "4"))
 CHART_EXPLAIN_MAX_INDICATORS = int(os.getenv("CHART_EXPLAIN_MAX_INDICATORS", "4"))
 
-# AI Mentor — OpenRouter or Groq (auto-detected)
-_openrouter_key = os.getenv("OPENROUTER_API_KEY", "")
-_groq_key = os.getenv("GROQ_API_KEY", "")
+# Platform assistant (floating chat widget; replaces the former AI Mentor). Calls only the
+# OpenAI-compatible endpoint above (OPENAI_BASE_URL / OPENAI_API_KEY / OPENAI_MODEL).
+# Quotas are in-process sliding windows: per signed-in user, per anonymous client IP, and a
+# global per-minute cap across all clients.
+ASSISTANT_USER_MAX_PER_HOUR = int(os.getenv("ASSISTANT_USER_MAX_PER_HOUR", "60"))
+ASSISTANT_ANON_MAX_PER_HOUR = int(os.getenv("ASSISTANT_ANON_MAX_PER_HOUR", "10"))
+ASSISTANT_MAX_PER_MINUTE = int(os.getenv("ASSISTANT_MAX_PER_MINUTE", "20"))
+# Reasoning model: first attempt with this budget, one retry with twice the budget when the
+# model stops on the token limit before producing a visible answer.
+ASSISTANT_MAX_TOKENS = int(os.getenv("ASSISTANT_MAX_TOKENS", "3000"))
+ASSISTANT_MAX_ATTEMPTS = int(os.getenv("ASSISTANT_MAX_ATTEMPTS", "2"))
+ASSISTANT_HISTORY_LIMIT = int(os.getenv("ASSISTANT_HISTORY_LIMIT", "10"))
 
-if _openrouter_key:
-    OPENROUTER_API_KEY = _openrouter_key
-    OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
-    OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
-elif _groq_key:
-    OPENROUTER_API_KEY = _groq_key
-    OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://api.groq.com/openai/v1")
-    OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "llama-3.3-70b-versatile")
-else:
-    OPENROUTER_API_KEY = ""
-    OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-    OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
-
-OPENROUTER_TIMEOUT_SECONDS = float(os.getenv("OPENROUTER_TIMEOUT_SECONDS", "30"))
-OPENROUTER_MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "1000"))
-
-# Knowledge base path (relative to project root or absolute)
+# Knowledge base (background notes for the assistant; relative to project root or absolute)
 KNOWLEDGE_BASE_DIR = os.getenv(
     "KNOWLEDGE_BASE_DIR",
     str((_PROJECT_ROOT / "knowledge_base").resolve()),

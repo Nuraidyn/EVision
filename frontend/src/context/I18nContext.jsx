@@ -11,6 +11,7 @@ import en_inequality from "../locales/en/inequality.json";
 import en_news from "../locales/en/news.json";
 import en_saved from "../locales/en/saved.json";
 import en_chart from "../locales/en/chart.json";
+import en_assistant from "../locales/en/assistant.json";
 
 import ru_common from "../locales/ru/common.json";
 import ru_navbar from "../locales/ru/navbar.json";
@@ -23,6 +24,7 @@ import ru_inequality from "../locales/ru/inequality.json";
 import ru_news from "../locales/ru/news.json";
 import ru_saved from "../locales/ru/saved.json";
 import ru_chart from "../locales/ru/chart.json";
+import ru_assistant from "../locales/ru/assistant.json";
 
 import kz_common from "../locales/kz/common.json";
 import kz_navbar from "../locales/kz/navbar.json";
@@ -35,15 +37,16 @@ import kz_inequality from "../locales/kz/inequality.json";
 import kz_news from "../locales/kz/news.json";
 import kz_saved from "../locales/kz/saved.json";
 import kz_chart from "../locales/kz/chart.json";
+import kz_assistant from "../locales/kz/assistant.json";
 
 const I18nContext = createContext(null);
 const LANGUAGE_KEY = "ewp_language";
 const SUPPORTED_LANGUAGES = ["en", "ru", "kz"];
 
 const DICTIONARY = {
-  en: { ...en_common, ...en_navbar, ...en_auth, ...en_home, ...en_forecast, ...en_inflation, ...en_research, ...en_inequality, ...en_news, ...en_saved, ...en_chart },
-  ru: { ...ru_common, ...ru_navbar, ...ru_auth, ...ru_home, ...ru_forecast, ...ru_inflation, ...ru_research, ...ru_inequality, ...ru_news, ...ru_saved, ...ru_chart },
-  kz: { ...kz_common, ...kz_navbar, ...kz_auth, ...kz_home, ...kz_forecast, ...kz_inflation, ...kz_research, ...kz_inequality, ...kz_news, ...kz_saved, ...kz_chart },
+  en: { ...en_common, ...en_navbar, ...en_auth, ...en_home, ...en_forecast, ...en_inflation, ...en_research, ...en_inequality, ...en_news, ...en_saved, ...en_chart, ...en_assistant },
+  ru: { ...ru_common, ...ru_navbar, ...ru_auth, ...ru_home, ...ru_forecast, ...ru_inflation, ...ru_research, ...ru_inequality, ...ru_news, ...ru_saved, ...ru_chart, ...ru_assistant },
+  kz: { ...kz_common, ...kz_navbar, ...kz_auth, ...kz_home, ...kz_forecast, ...kz_inflation, ...kz_research, ...kz_inequality, ...kz_news, ...kz_saved, ...kz_chart, ...kz_assistant },
 };
 
 function getInitialLanguage() {
