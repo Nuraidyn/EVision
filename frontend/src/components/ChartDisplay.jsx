@@ -7,10 +7,11 @@
  *   appear          {boolean} — triggers chart-card-appear CSS animation
  *   indicatorLabel  {string}  — used as filename for CSV/PNG exports
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Chart } from "react-chartjs-2";
 import { Chart as ChartJS } from "chart.js/auto";
 
+import AnalysisContext from "../context/AnalysisContext";
 import { useI18n } from "../context/I18nContext";
 import { useTheme } from "../context/ThemeContext";
 
@@ -97,6 +98,31 @@ const makeFmtCompact = (appLang = "en") => {
     if (!isFinite(n)) return String(value);
     return fmt.format(n);
   };
+};
+
+/** Full country name for a code: catalog name first, then Intl, then the code. */
+const resolveCountryName = (code, catalogNames, appLang) => {
+  const upper = String(code).toUpperCase();
+  if (catalogNames[upper]) return catalogNames[upper];
+  try {
+    const dn = new Intl.DisplayNames([LOCALE_MAP[appLang] || appLang], { type: "region" });
+    return dn.of(upper) || upper;
+  } catch {
+    return upper;
+  }
+};
+
+/* Legend name bubble: shown after holding the cursor on a legend item,
+   or immediately on click/tap (auto-hides after a few seconds). */
+const LEGEND_HOLD_MS = 450;
+const LEGEND_PINNED_MS = 4000;
+
+/** Bubble anchor (top-centre of the legend item) in chart-container coordinates. */
+const legendItemAnchor = (legend, index) => {
+  const box = legend.legendHitBoxes?.[index];
+  if (!box) return null;
+  const canvas = legend.chart.canvas;
+  return { left: canvas.offsetLeft + box.left + box.width / 2, top: canvas.offsetTop + box.top };
 };
 
 /* ─────────────────────────────────────────────
@@ -225,6 +251,33 @@ export default function ChartDisplay({ datasets, chartType, viewMode, appear, in
   const chartRef = useRef(null);
   const fmtCompact = useMemo(() => makeFmtCompact(language), [language]);
 
+  /* Full country names for legend and tooltip (catalog is optional here) */
+  const analysis = useContext(AnalysisContext);
+  const catalogNames = useMemo(
+    () => Object.fromEntries((analysis?.countries ?? []).map((c) => [String(c.code).toUpperCase(), c.name])),
+    [analysis?.countries],
+  );
+
+  /* Legend name bubble: { index, left, top, text } */
+  const [legendName, setLegendName] = useState(null);
+  const legendTimerRef = useRef(null);
+  const clearLegendTimer = () => {
+    if (legendTimerRef.current) clearTimeout(legendTimerRef.current);
+    legendTimerRef.current = null;
+  };
+  useEffect(() => clearLegendTimer, []);
+
+  const showLegendName = (legend, index, { pinned }) => {
+    const anchor = legendItemAnchor(legend, index);
+    const text = legend.chart.data.datasets[index]?.fullName;
+    if (!anchor || !text) return;
+    setLegendName({ index, text, ...anchor });
+    if (pinned) {
+      clearLegendTimer();
+      legendTimerRef.current = setTimeout(() => setLegendName(null), LEGEND_PINNED_MS);
+    }
+  };
+
   /* Local chart type — syncs from prop but toolbar can override */
   const [localType, setLocalType] = useState(chartType ?? "line");
   useEffect(() => { setLocalType(chartType ?? "line"); }, [chartType]);
@@ -295,11 +348,13 @@ export default function ChartDisplay({ datasets, chartType, viewMode, appear, in
     ...(isScatter ? {} : { labels: sortedYears }),
     datasets: filteredDatasets.map((dset, i) => {
       const pal = palette[i % palette.length];
+      const fullName = resolveCountryName(dset.country, catalogNames, language);
 
       if (isScatter) {
         const pts = [...(dset.data ?? [])].sort((a, b) => a.year - b.year);
         return {
           label: dset.country.toUpperCase(),
+          fullName,
           data: pts.map(({ year, value }) => ({ x: year, y: value })),
           borderColor: pal.border,
           backgroundColor: pal.border,
@@ -312,6 +367,7 @@ export default function ChartDisplay({ datasets, chartType, viewMode, appear, in
       const valueMap = Object.fromEntries((dset.data ?? []).map((p) => [p.year, p.value]));
       return {
         label: dset.country.toUpperCase(),
+        fullName,
         data: sortedYears.map((year) => valueMap[year] ?? null),
         borderColor: pal.border,
         backgroundColor: pal.bg,
@@ -348,6 +404,29 @@ export default function ChartDisplay({ datasets, chartType, viewMode, appear, in
           padding: 16,
           font: { size: 12 },
         },
+        // Show the full country name instead of toggling the series.
+        onClick: (evt, item, legend) => {
+          if (legendName?.index === item.datasetIndex) {
+            clearLegendTimer();
+            setLegendName(null);
+            return;
+          }
+          showLegendName(legend, item.datasetIndex, { pinned: true });
+        },
+        onHover: (evt, item, legend) => {
+          if (evt.native?.target) evt.native.target.style.cursor = "pointer";
+          if (legendName?.index === item.datasetIndex) return;
+          clearLegendTimer();
+          legendTimerRef.current = setTimeout(
+            () => showLegendName(legend, item.datasetIndex, { pinned: false }),
+            LEGEND_HOLD_MS,
+          );
+        },
+        onLeave: (evt) => {
+          if (evt.native?.target) evt.native.target.style.cursor = "";
+          clearLegendTimer();
+          setLegendName(null);
+        },
       },
       tooltip: {
         enabled: false,
@@ -357,7 +436,7 @@ export default function ChartDisplay({ datasets, chartType, viewMode, appear, in
         callbacks: {
           label: (ctx) => {
             const v = isScatter ? ctx.parsed.y : ctx.parsed.y;
-            return ` ${ctx.dataset.label}: ${fmtCompact(v)}`;
+            return ` ${ctx.dataset.fullName || ctx.dataset.label}: ${fmtCompact(v)}`;
           },
         },
       },
@@ -507,6 +586,29 @@ export default function ChartDisplay({ datasets, chartType, viewMode, appear, in
           }}
           plugins={[crosshairPlugin]}
         />
+        {legendName && (
+          <div
+            role="tooltip"
+            style={{
+              position: "absolute",
+              left: legendName.left,
+              top: legendName.top,
+              transform: "translate(-50%, calc(-100% - 6px))",
+              background: "var(--modal-surface)",
+              border: "1px solid var(--panel-border-strong)",
+              borderRadius: "var(--r-md)",
+              boxShadow: "0 4px 14px rgba(0,0,0,0.14)",
+              color: "var(--text)",
+              padding: "0.3rem 0.6rem",
+              fontSize: "12px",
+              whiteSpace: "nowrap",
+              pointerEvents: "none",
+              zIndex: 5,
+            }}
+          >
+            {legendName.text}
+          </div>
+        )}
       </div>
     </div>
   );
