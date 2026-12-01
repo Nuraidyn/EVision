@@ -206,38 +206,7 @@ class GiniRankingRow(BaseModel):
     value: float | None = None
 
 
-class ChartExplainPoint(BaseModel):
-    year: int
-    value: float | None = None
-
-
-class ChartExplainSeries(BaseModel):
-    country: str
-    data: list[ChartExplainPoint]
-
-
-class ChartExplainDataset(BaseModel):
-    indicator: str
-    indicator_label: str | None = None
-    series: list[ChartExplainSeries]
-
-
-class ChartExplainRequest(BaseModel):
-    question: str = Field(..., min_length=1, max_length=2000)
-    datasets: list[ChartExplainDataset]
-    language: str | None = None
-    start_year: int | None = None
-    end_year: int | None = None
-
-
-class ChartExplainResponse(BaseModel):
-    answer: str
-    provider: str
-    model: str | None = None
-    warning: str | None = None
-
-
-# ── Income Insights ───────────────────────────────────────────────────────────
+# ── Income profile (context for the income advisor chat) ──────────────────────
 
 class IncomeInsightsRequest(BaseModel):
     age: int = Field(..., ge=16, le=100)
@@ -251,21 +220,6 @@ class IncomeInsightsRequest(BaseModel):
     comparison_countries: list[str] = Field(default_factory=list, max_length=10)
     period_years: int = Field(default=1, ge=1, le=5)
     inflation_adjusted: bool = Field(default=False)
-
-
-class PotentialCountry(BaseModel):
-    country: str
-    reason: str
-    estimated_income_range: str
-
-
-class IncomeInsightsResponse(BaseModel):
-    summary: str
-    income_benchmark: list[str]
-    action_plan: dict[str, list[str]]
-    potential_countries: list[PotentialCountry]
-    disclaimer: str
-    provider: str
 
 
 # ── Income Chat ───────────────────────────────────────────────────────────────

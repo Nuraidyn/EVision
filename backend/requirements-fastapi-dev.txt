@@ -1,0 +1,5 @@
+# Test-only dependencies for the FastAPI service (not installed in the Docker image).
+# Usage: pip install -r backend/requirements-fastapi-dev.txt
+-r requirements-fastapi.txt
+pytest>=8.0
+fakeredis>=2.20

@@ -26,16 +26,9 @@ vi.mock("../../context/AnalysisContext", () => ({
   }),
 }));
 
-// Mock fetchIncomeInsights so the AI Insights button works in tests
+// Mock the advisor chat API so FinancialAdvisorChat never hits the network in tests
 vi.mock("../../api/analyticsApi", () => ({
-  fetchIncomeInsights: vi.fn().mockResolvedValue({
-    summary: "Test summary",
-    income_benchmark: ["Benchmark A"],
-    action_plan: { next_3_months: ["a"], next_6_months: ["b"], next_12_months: ["c"] },
-    potential_countries: [{ country: "Germany", reason: "high demand", estimated_income_range: "varies" }],
-    disclaimer: "Educational purposes only.",
-    provider: "fallback",
-  }),
+  fetchIncomeChat: vi.fn().mockResolvedValue({ reply: "Test reply", provider: "fallback" }),
 }));
 
 import IncomeAnalysisPage from "../IncomeAnalysisPage";

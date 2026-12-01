@@ -5,6 +5,7 @@
 - Students and researchers studying income inequality and macroeconomic indicators
 - Policy analysts who need quick, transparent visualizations
 - Individuals benchmarking personal salary against country averages
+- Thesis readers and examiners who want to see calibrated inflation intervals working in a product
 
 ### Problems solved
 
@@ -13,6 +14,8 @@
 - No accessible world map showing economic indicators at a glance
 - Lack of transparent forecasting with clear limitations and confidence ranges
 - No tool for personal salary benchmarking against global averages with inflation adjustment
+- Inflation forecasts are usually shown without honest uncertainty: EVision reports conformally
+  calibrated intervals together with their measured backtest coverage
 
 ---
 
@@ -23,10 +26,29 @@
 - Mandatory user agreement enforcement (server-side via FastAPI introspection)
 - Silent token refresh (httpOnly refresh cookie, 401 interceptor)
 - Google OAuth login
-- Email verification, password reset flows
+- Account recovery: email verification (with resend), forgot / reset password; emails are localized
+  (en/ru/kz), a reset revokes active sessions; dev mode writes emails to `sent_emails/`
 
 #### Multi-language support
-7 fully translated languages: English, Russian, Kazakh, German, French, Chinese, Spanish. Language preference persisted in localStorage.
+Three languages: English, Russian, Kazakh. Language preference persisted in localStorage.
+
+#### Platform assistant (every page)
+- Floating chat button bottom right; replaces the former AI Mentor page and the chart insight agent
+- Sees the page context (route, title, key numbers on screen) and answers only from it plus short
+  knowledge notes (`knowledge_base/`); answers in en/ru/kk
+- Hourly quotas for anonymous and signed-in users; 503 with a clear message when no LLM key is set
+- Details: `docs/ai-architecture.md`
+
+#### Calibrated inflation intervals (`/inflation-intervals`)
+- Monthly inflation forecasts for 13 emerging economies with conformally calibrated intervals (ACI)
+- Shows the measured backtest coverage next to the nominal level
+- Data: offline IMF CPI snapshots (no live fetch), public endpoint
+
+#### Inflation research demo (`/inflation-research`)
+- The thesis inside the product, four tabs: Forecast, Methods compared (live rolling-origin backtest
+  of split, rolling-window and ACI intervals), What we found (precomputed benchmark with evidence tags
+  and verdicts), Explain it (grounded vs ungrounded LLM explanation with a numeric check)
+- Every number is tagged pre-specified, exploratory or post hoc; every tab carries a disclaimer
 
 #### Compare page (`/compare`)
 - Multi-country × multi-indicator time-series comparison (up to 4 countries, 4 indicators)
@@ -51,19 +73,14 @@
 - Inflation adjustment toggle
 - Bar chart comparing up to 6 countries
 - KPI cards: salary gap, cumulative inflation, real income, best benchmark country
-- AI-generated insights (Gemini / Groq)
+- Financial advisor chat grounded in the entered profile (OpenAI / Gemini / Groq, offline fallback)
 
 #### Forecasting page (`/forecast`)
-- Linear trend forecast with configurable horizon (1–10 years)
+- Linear trend forecast with configurable horizon (1–20 years)
 - Confidence bands (95%)
 - Backtest metrics: MAE, RMSE (rolling origin)
 - Clear academic disclaimers and model assumptions in UI
 - Requires accepted user agreement + JWT
-
-#### AI Chart Insight Agent
-- Explains any comparison chart in natural language
-- Uses Gemini or Groq depending on env config
-- Streamed response with formatted markdown output
 
 #### News section (on Home landing page)
 - Live economic news headlines
@@ -92,19 +109,24 @@
 2. Set chart type and year range
 3. Click "Run comparison" → charts + correlation table
 4. Scroll down → world map auto-colored for selected indicator
-5. Optionally: click AI Insight → natural language chart analysis
+5. Optionally: open the assistant → it explains the charts on screen
 
 **Income Analysis**
 1. Fill in monthly salary, currency, country, occupation
 2. Submit → salary benchmarked against country data
 3. Toggle period / inflation adjustment
-4. Read AI-generated career insights
+4. Ask the advisor chat follow-up questions about the profile
 
 **Forecast**
 1. Accept agreement if not done (gated)
 2. Select country + indicator
 3. Set forecast horizon
 4. View forecast chart with confidence bands and backtest metrics
+
+**Inflation research**
+1. Open `/inflation-intervals` or `/inflation-research` (no sign-in needed)
+2. Pick a country and horizon → interval chart with measured coverage
+3. Compare methods, read the precomputed findings, or ask for an LLM explanation
 
 **Saved Presets**
 1. Configure analysis on `/compare`
@@ -117,7 +139,8 @@
 
 - **World Bank API** — primary source for all observations (GDP, inflation, unemployment, Gini, poverty, etc.)
 - Observations cached in PostgreSQL; live World Bank fetch on cache miss
-- **Baseline seed**: 48 countries × 10 indicators auto-seeded on FastAPI startup
+- **Baseline seed**: a baseline country set × 10 indicators auto-seeded on FastAPI startup
+- **IMF CPI** (SDMX API) — dated, hashed monthly snapshots in `scripts/thesis/data/` for the inflation module
 
 ---
 
@@ -125,4 +148,7 @@
 
 - Income comparison uses static `countryIncomeData.js` for averages; not yet wired to live World Bank data
 - World map only shows indicators cached in DB (auto-seeded on first use, may take ~2 minutes on fresh install)
-- Forecast model is linear trend only; no ARIMA/ETS
+- Forecast model on `/forecast` is linear trend only; no ARIMA/ETS
+- The inflation page uses a simpler point forecast than the thesis benchmark models, so its coverage
+  is its own backtest coverage, not the benchmark's numbers
+- The inflation snapshots are offline; they are refreshed only by re-running the thesis fetch scripts

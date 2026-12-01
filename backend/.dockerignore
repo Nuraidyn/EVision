@@ -1,0 +1,8 @@
+# Keep local virtualenvs, caches and dev databases out of the image build context.
+**/.venv
+**/.venv-*
+**/__pycache__
+**/.pytest_cache
+**/*.db
+**/*.sqlite3
+**/sent_emails

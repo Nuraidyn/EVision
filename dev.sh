@@ -1,3 +1,12 @@
+#!/usr/bin/env bash
+# Start Django (auth), FastAPI (analytics) and the Vite frontend together.
+# Works in Git Bash on Windows and in bash on Linux/macOS. Ctrl+C stops all three.
+#
+# Virtualenvs (override with env vars, paths relative to the service dir or absolute):
+#   DJANGO_VENV   default: backend/django_service/.venv-dev, else .venv
+#   FASTAPI_VENV  default: backend/fastapi_service/.venv, else .venv-thesis-check
+# Ports: FRONTEND_PORT (5173), DJANGO_PORT (8000), FASTAPI_PORT (8001); a busy port is
+# skipped and the next free one is used.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -5,6 +14,30 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DJANGO_DIR="$ROOT_DIR/backend/django_service"
 FASTAPI_DIR="$ROOT_DIR/backend/fastapi_service"
 FRONTEND_DIR="$ROOT_DIR/frontend"
+
+# Print the python executable of the first existing venv among the arguments.
+venv_python() {
+  local base="$1"; shift
+  local venv
+  for venv in "$@"; do
+    [[ -z "$venv" ]] && continue
+    [[ "$venv" != /* && ! "$venv" =~ ^[A-Za-z]: ]] && venv="$base/$venv"
+    if [[ -x "$venv/Scripts/python.exe" ]]; then echo "$venv/Scripts/python.exe"; return 0; fi
+    if [[ -x "$venv/bin/python" ]]; then echo "$venv/bin/python"; return 0; fi
+  done
+  return 1
+}
+
+DJANGO_PY="$(venv_python "$DJANGO_DIR" "${DJANGO_VENV:-}" .venv-dev .venv)" || {
+  echo "No Django virtualenv found. Create one:" >&2
+  echo "  cd backend/django_service && python -m venv .venv-dev && .venv-dev/Scripts/pip install -r ../requirements-django.txt" >&2
+  exit 1
+}
+FASTAPI_PY="$(venv_python "$FASTAPI_DIR" "${FASTAPI_VENV:-}" .venv .venv-thesis-check)" || {
+  echo "No FastAPI virtualenv found. Create one:" >&2
+  echo "  cd backend/fastapi_service && python -m venv .venv && .venv/Scripts/pip install -r ../requirements-fastapi-dev.txt" >&2
+  exit 1
+}
 
 is_port_in_use() {
   local port="$1"
@@ -45,23 +78,22 @@ fi
 FRONTEND_ORIGINS="http://localhost:${FRONTEND_PORT},http://127.0.0.1:${FRONTEND_PORT},http://localhost:5173,http://127.0.0.1:5173"
 
 echo "Using ports: frontend=${FRONTEND_PORT} django=${DJANGO_PORT} fastapi=${FASTAPI_PORT}" >&2
+echo "Django python:  ${DJANGO_PY}" >&2
+echo "FastAPI python: ${FASTAPI_PY}" >&2
 
 (
   cd "$DJANGO_DIR"
-  # Support both Linux (.venv/bin) and Windows (.venv/Scripts) venv layouts
-  if [[ -f ".venv/Scripts/activate" ]]; then source .venv/Scripts/activate; else source .venv/bin/activate; fi
   export DJANGO_CORS_ALLOWED_ORIGINS="$FRONTEND_ORIGINS"
-  python manage.py migrate
-  python manage.py runserver "127.0.0.1:${DJANGO_PORT}"
+  "$DJANGO_PY" manage.py migrate
+  "$DJANGO_PY" manage.py runserver "127.0.0.1:${DJANGO_PORT}"
 ) &
 DJANGO_PID=$!
 
 (
   cd "$FASTAPI_DIR"
-  if [[ -f ".venv/Scripts/activate" ]]; then source .venv/Scripts/activate; else source .venv/bin/activate; fi
   export DJANGO_AUTH_URL="http://127.0.0.1:${DJANGO_PORT}"
   export CORS_ALLOW_ORIGINS="$FRONTEND_ORIGINS"
-  uvicorn app.main:app --reload --port "${FASTAPI_PORT}"
+  "$FASTAPI_PY" -m uvicorn app.main:app --reload --port "${FASTAPI_PORT}"
 ) &
 FASTAPI_PID=$!
 

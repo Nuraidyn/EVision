@@ -42,6 +42,8 @@ one. Without `OPENAI_API_KEY` the endpoint answers 503 and the rest of the site 
 | **Income inequality** | Lorenz curves, Gini coefficient, country rankings and trends over time |
 | **AI assistant** | Floating chat on every page that sees the page context and explains the data on screen |
 | **Saved presets** | Save and reload your analysis configurations |
+| **Income analysis** | Personal income, savings and country comparison, with an advisor chat (`/income/chat`) |
+| **Accounts** | Email/password and Google sign-in, email verification, password reset (reset revokes active sessions) |
 | **Calibrated inflation intervals** | Monthly inflation forecasts for 13 emerging economies, 11 of which are commodity-dependent by the UNCTAD 60% criterion (commodities at least 60% of merchandise exports, 2021-2023), with conformally calibrated intervals (ACI) and the measured backtest coverage next to the nominal level (`/inflation-intervals`). ACI is used because adaptive calibration was better calibrated than a calibration done once; the thesis benchmark did not establish that it beats a rolling window (see `docs/thesis/results-holdout-v1.md`) |
 
 ---
@@ -104,7 +106,7 @@ working. The endpoint is public like the other inflation routes and has an in-pr
 | Layer | Technologies |
 |---|---|
 | Frontend | React 18, Vite, Tailwind CSS, Chart.js |
-| AI / LLM | OpenAI-compatible endpoint (LiteLLM proxy), Google Gemini and Groq for the chart and income explainers |
+| AI / LLM | OpenAI-compatible endpoint (LiteLLM proxy) for the assistant and the inflation explainer; OpenAI, Gemini or Groq for the income advisor chat |
 | Analytics backend | FastAPI + SQLAlchemy |
 | Auth backend | Django 4 + DRF + SimpleJWT |
 | Database | PostgreSQL (Docker) / SQLite (local) |
@@ -122,7 +124,7 @@ Two backends with separate responsibilities:
               │                               │
         Django :8000                    FastAPI :8001
         Auth · JWT · Presets            Analytics · Forecast
-                                        AI assistant · Chart Explain
+        Account recovery                Inflation module · AI assistant
               └───────────────┬───────────────┘
                               │
                          PostgreSQL
@@ -141,9 +143,30 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-**Local dev:**
+The compose file mounts the inflation snapshots (`scripts/thesis/data/snapshot.json`,
+`confirmatory.json`) read-only into the FastAPI container; the thesis benchmark JSON ships inside
+the service (`app/data/thesis_benchmark.json`).
+
+**Local dev, one-time setup** (Windows; on Linux/macOS use `bin/` instead of `Scripts/`):
+```bash
+cp .env.example .env
+cd backend/django_service && python -m venv .venv-dev && .venv-dev/Scripts/pip install -r ../requirements-django.txt && cd ../..
+cd backend/fastapi_service && python -m venv .venv && .venv/Scripts/pip install -r ../requirements-fastapi-dev.txt && cd ../..
+cd frontend && npm install && cd ..
+```
+`dev.sh` uses `backend/django_service/.venv-dev` and `backend/fastapi_service/.venv` (falling back to
+the thesis check env `.venv-thesis-check`); override with `DJANGO_VENV` / `FASTAPI_VENV`.
+
+**Run all three services** (Git Bash or Linux/macOS):
 ```bash
 bash dev.sh
+```
+
+**PowerShell** (one terminal per service):
+```powershell
+cd backend\django_service; .\.venv-dev\Scripts\python.exe manage.py migrate; .\.venv-dev\Scripts\python.exe manage.py runserver 127.0.0.1:8000
+cd backend\fastapi_service; .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8001
+cd frontend; npm run dev
 ```
 
 Services: Frontend `http://localhost:5173` · Django `http://127.0.0.1:8000/api` · FastAPI `http://127.0.0.1:8001/api/v1`
@@ -154,9 +177,10 @@ Services: Frontend `http://localhost:5173` · Django `http://127.0.0.1:8000/api`
 
 | Variable | Service | Purpose |
 |---|---|---|
-| `OPENAI_API_KEY` | FastAPI | OpenAI-compatible endpoint (with `OPENAI_BASE_URL`, `OPENAI_MODEL`) for the platform assistant, the inflation explanation layer and chart explanations |
-| `GEMINI_API_KEY` | FastAPI | Chart explanations via Gemini |
-| `CHART_EXPLAIN_PROVIDER` | FastAPI | `openai` / `gemini` / `auto` |
+| `OPENAI_API_KEY` | FastAPI | OpenAI-compatible endpoint (with `OPENAI_BASE_URL`, `OPENAI_MODEL`) for the platform assistant and the inflation explanation layer |
+| `INCOME_CHAT_PROVIDER` | FastAPI | Income advisor chat: `openai` / `gemini` / `groq` / `auto` / `fallback` (legacy alias `CHART_EXPLAIN_PROVIDER`) |
+| `GROQ_API_KEY`, `GEMINI_API_KEY` | FastAPI | Keys for the income advisor chat when it uses Groq or Gemini |
+| `INFLATION_SNAPSHOT_PATH`, `INFLATION_CONFIRMATORY_PATH` | FastAPI | CPI snapshots for the inflation module (default `scripts/thesis/data/*.json`) |
 | `DJANGO_SECRET_KEY` | Both | JWT signing secret — change in production |
 | `DATABASE_URL` | FastAPI | SQLAlchemy URL (default: SQLite) |
 
@@ -176,12 +200,15 @@ or vector database). Edit a file and restart FastAPI to update them.
 ## Running Tests
 
 ```bash
-# Frontend
-cd frontend && npm test
+# Frontend (vitest, eslint, production build)
+cd frontend && npm test && npm run lint && npm run build
 
 # Django
-cd backend/django_service && python manage.py test core.tests
+cd backend/django_service && .venv-dev/Scripts/python.exe manage.py test core
 
-# FastAPI
-cd backend/fastapi_service && python -m pytest tests/
+# FastAPI (needs backend/requirements-fastapi-dev.txt: pytest, fakeredis)
+cd backend/fastapi_service && .venv/Scripts/python.exe -m pytest tests -q
+
+# Thesis experiments (separate uv env, see scripts/thesis/)
+cd scripts/thesis && .venv/Scripts/python.exe -m pytest tests -q
 ```

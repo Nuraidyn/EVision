@@ -9,8 +9,9 @@ assistant.
 
 The assistant is grounded in **what the user is looking at**, not in a retrieval index: every page
 publishes a small JSON state (selected country, horizon, method, tab, the key numbers on screen),
-and the model is told to use only those numbers. Other LLM features (the inflation explanation
-layer, the chart and income explainers) are separate and unchanged.
+and the model is told to use only those numbers. The other LLM features (the inflation explanation
+layer and the income advisor chat `/income/chat`) are separate. The old chart explainer
+(`/analytics/chart/explain`) and income insights (`/income/insights`) endpoints were removed.
 
 All assistant calls go to one **OpenAI-compatible endpoint** (`OPENAI_BASE_URL`, `OPENAI_API_KEY`,
 `OPENAI_MODEL`; in this deployment a LiteLLM proxy with a reasoning model) through the shared client
@@ -140,5 +141,5 @@ Limits: 1–12 messages, the last from the user; each message ≤ 2000 character
   short plain text or Markdown lists.
 - Embedding-based retrieval (`sentence-transformers`, `all-MiniLM-L6-v2`, `POST /ai/reindex`).
   The knowledge notes are kept and selected by word overlap; the dependency was removed.
-- OpenRouter / Groq as the mentor's model provider. Groq is still used by the chart and income
-  explainers, which were not changed.
+- OpenRouter / Groq as the mentor's model provider. Groq and Gemini remain options only for the
+  income advisor chat (`INCOME_CHAT_PROVIDER`).

@@ -373,63 +373,6 @@ class ForecastApiTests(FastApiBaseTestCase):
 
 
 class AnalyticsAndInequalityTests(FastApiBaseTestCase):
-    def test_chart_explain_returns_local_fallback_for_missing_openai_key(self):
-        payload = {
-            "question": "Объясни, что показывает график и тренд.",
-            "language": "ru",
-            "start_year": 2006,
-            "end_year": 2024,
-            "datasets": [
-                {
-                    "indicator": "FP.CPI.TOTL.ZG",
-                    "indicator_label": "Inflation (annual %)",
-                    "series": [
-                        {
-                            "country": "KZ",
-                            "data": [
-                                {"year": 2006, "value": 8.72},
-                                {"year": 2024, "value": 8.84},
-                            ],
-                        }
-                    ],
-                }
-            ],
-        }
-
-        with patch("app.services.chart_explainer.CHART_EXPLAIN_PROVIDER", "openai"), patch(
-            "app.services.chart_explainer.OPENAI_API_KEY", ""
-        ):
-            response = self.client.post("/api/v1/analytics/chart/explain", json=payload)
-
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(data["provider"], "local-fallback")
-        self.assertIn("Вопрос пользователя", data["answer"])
-        self.assertIn("Причина", data["answer"])
-
-    def test_chart_explain_rejects_too_many_countries_per_indicator(self):
-        payload = {
-            "question": "Explain",
-            "language": "en",
-            "datasets": [
-                {
-                    "indicator": "FP.CPI.TOTL.ZG",
-                    "series": [
-                        {"country": "KZ", "data": [{"year": 2022, "value": 1.0}]},
-                        {"country": "US", "data": [{"year": 2022, "value": 2.0}]},
-                        {"country": "RU", "data": [{"year": 2022, "value": 3.0}]},
-                        {"country": "DE", "data": [{"year": 2022, "value": 4.0}]},
-                        {"country": "FR", "data": [{"year": 2022, "value": 5.0}]},
-                    ],
-                }
-            ],
-        }
-
-        response = self.client.post("/api/v1/analytics/chart/explain", json=payload)
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("Too many countries", response.json()["detail"])
-
     def test_gini_trend_uses_cache_and_computes_yoy(self):
         with self.SessionLocal() as db:
             country = Country(code="KZ", name="Kazakhstan")

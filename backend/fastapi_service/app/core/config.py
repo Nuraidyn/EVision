@@ -51,8 +51,13 @@ REDIS_URL = os.getenv("REDIS_URL", "")  # empty → Redis disabled, permissive f
 _default_fail_open = "0" if APP_ENV == "production" else "1"
 RATE_LIMIT_REDIS_FAIL_OPEN = os.getenv("RATE_LIMIT_REDIS_FAIL_OPEN", _default_fail_open) == "1"
 
-# AI chart explanation agent
-CHART_EXPLAIN_PROVIDER = os.getenv("CHART_EXPLAIN_PROVIDER", "openai").strip().lower()
+# LLM providers. The OpenAI-compatible endpoint serves the assistant and the inflation explainer;
+# the income advisor chat (/income/chat) can also use Gemini or Groq.
+# INCOME_CHAT_PROVIDER: openai | gemini | groq | auto | fallback. CHART_EXPLAIN_PROVIDER is read
+# as a legacy alias (the chart explainer it was named after has been removed).
+INCOME_CHAT_PROVIDER = (
+    os.getenv("INCOME_CHAT_PROVIDER") or os.getenv("CHART_EXPLAIN_PROVIDER") or "openai"
+).strip().lower()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
@@ -65,8 +70,6 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
 GROQ_TIMEOUT_SECONDS = float(os.getenv("GROQ_TIMEOUT_SECONDS", "20"))
-CHART_EXPLAIN_MAX_COUNTRIES = int(os.getenv("CHART_EXPLAIN_MAX_COUNTRIES", "4"))
-CHART_EXPLAIN_MAX_INDICATORS = int(os.getenv("CHART_EXPLAIN_MAX_INDICATORS", "4"))
 
 # Platform assistant (floating chat widget; replaces the former AI Mentor). Calls only the
 # OpenAI-compatible endpoint above (OPENAI_BASE_URL / OPENAI_API_KEY / OPENAI_MODEL).

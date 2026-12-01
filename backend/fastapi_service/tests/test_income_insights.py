@@ -1,10 +1,9 @@
 """
-Tests for POST /api/v1/income/insights endpoint and service layer.
+Tests for POST /api/v1/income/chat (income advisor chat) and its profile schema.
 
 Groups:
-  TestRequestValidation  — Pydantic schema validation
+  TestRequestValidation  — Pydantic validation of the income profile
   TestProviderSelection  — openai / gemini / groq / fallback routing
-  TestFallbackLogic      — deterministic fallback quality
   TestEndpointContract   — API response shape and HTTP codes
 """
 import unittest
@@ -16,14 +15,9 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db import Base, get_db
 from app.deps import get_authz_context
-from app.schemas import IncomeInsightsRequest
+from app.schemas import IncomeChatRequest, IncomeInsightsRequest
 from app.services.authz import AuthzContext
-from app.services.income_insights import (
-    _fallback_response,
-    _parse_llm_json,
-    _resolve_provider,
-    generate_income_insights,
-)
+from app.services.income_insights import _resolve_provider, generate_income_chat
 
 import app.models            # noqa: F401
 import app.models_ingestion  # noqa: F401
@@ -46,6 +40,14 @@ _VALID_PAYLOAD = {
 }
 
 _VALID_REQ = IncomeInsightsRequest(**_VALID_PAYLOAD)
+
+_CHAT_PAYLOAD = {
+    "profile": _VALID_PAYLOAD,
+    "messages": [{"role": "user", "content": "How can I save more?"}],
+    "language": "en",
+}
+
+_CHAT_REQ = IncomeChatRequest(**_CHAT_PAYLOAD)
 
 
 def _make_client():
@@ -130,106 +132,53 @@ class TestRequestValidation(unittest.TestCase):
 
 # ── TestProviderSelection ────────────────────────────────────────────────────
 
+_SVC = "app.services.income_insights"
+
+
 class TestProviderSelection(unittest.TestCase):
-    def test_explicit_fallback_returns_fallback(self):
-        with patch("app.services.income_insights.AI_INSIGHTS_PROVIDER", "fallback"):
-            with patch("app.services.income_insights._resolve_provider", return_value="fallback"):
-                result = generate_income_insights(_VALID_REQ)
-        self.assertEqual(result.provider, "fallback")
+    def test_auto_prefers_groq_then_gemini_then_openai(self):
+        with patch(f"{_SVC}.INCOME_CHAT_PROVIDER", "auto"),              patch(f"{_SVC}.GROQ_API_KEY", ""), patch(f"{_SVC}.GEMINI_API_KEY", "g"),              patch(f"{_SVC}.OPENAI_API_KEY", "o"):
+            self.assertEqual(_resolve_provider(), "gemini")
+        with patch(f"{_SVC}.INCOME_CHAT_PROVIDER", "auto"),              patch(f"{_SVC}.GROQ_API_KEY", ""), patch(f"{_SVC}.GEMINI_API_KEY", ""),              patch(f"{_SVC}.OPENAI_API_KEY", ""):
+            self.assertEqual(_resolve_provider(), "fallback")
+
+    def test_explicit_fallback_returns_localized_fallback(self):
+        with patch(f"{_SVC}._resolve_provider", return_value="fallback"):
+            ru = generate_income_chat(IncomeChatRequest(**{**_CHAT_PAYLOAD, "language": "ru"}))
+        self.assertEqual(ru.provider, "fallback")
+        self.assertIn("офлайн", ru.reply)
 
     def test_openai_key_present_calls_openai(self):
-        _LLM_JSON = {
-            "summary": "Test summary",
-            "income_benchmark": ["bench1"],
-            "action_plan": {"next_3_months": ["a"], "next_6_months": ["b"], "next_12_months": ["c"]},
-            "potential_countries": [{"country": "US", "reason": "r", "estimated_income_range": "e"}],
-            "disclaimer": "d",
-        }
-        with patch("app.services.income_insights._resolve_provider", return_value="openai"):
-            with patch("app.services.income_insights.OPENAI_API_KEY", "sk-test"):
-                with patch("app.services.income_insights._call_openai", return_value='{"summary":"Test summary","income_benchmark":["bench1"],"action_plan":{"next_3_months":["a"],"next_6_months":["b"],"next_12_months":["c"]},"potential_countries":[{"country":"US","reason":"r","estimated_income_range":"e"}],"disclaimer":"d"}'):
-                    result = generate_income_insights(_VALID_REQ)
+        with patch(f"{_SVC}._resolve_provider", return_value="openai"),              patch(f"{_SVC}.OPENAI_API_KEY", "sk-test"),              patch.dict(f"{_SVC}._CHAT_CALL_FNS", {"openai": lambda system, messages: "Save 10%."}):
+            result = generate_income_chat(_CHAT_REQ)
         self.assertEqual(result.provider, "openai")
-        self.assertEqual(result.summary, "Test summary")
+        self.assertEqual(result.reply, "Save 10%.")
 
-    def test_gemini_key_present_calls_gemini(self):
-        with patch("app.services.income_insights._resolve_provider", return_value="gemini"):
-            with patch("app.services.income_insights.GEMINI_API_KEY", "gemini-key"):
-                with patch("app.services.income_insights._call_gemini", return_value='{"summary":"Gem","income_benchmark":["b"],"action_plan":{"next_3_months":["a"],"next_6_months":["b"],"next_12_months":["c"]},"potential_countries":[],"disclaimer":"d"}'):
-                    result = generate_income_insights(_VALID_REQ)
-        self.assertEqual(result.provider, "gemini")
+    def test_system_prompt_carries_profile_numbers(self):
+        captured = {}
+
+        def fake(system, messages):
+            captured["system"], captured["messages"] = system, messages
+            return "ok"
+
+        with patch(f"{_SVC}._resolve_provider", return_value="groq"),              patch(f"{_SVC}.GROQ_API_KEY", "k"),              patch.dict(f"{_SVC}._CHAT_CALL_FNS", {"groq": fake}):
+            generate_income_chat(_CHAT_REQ)
+        self.assertIn("Software Engineer", captured["system"])
+        self.assertIn("1200", captured["system"])  # monthly savings 3000 - 1800
+        self.assertEqual(captured["messages"][0]["role"], "user")
 
     def test_no_key_returns_fallback(self):
-        with patch("app.services.income_insights._resolve_provider", return_value="openai"):
-            with patch("app.services.income_insights.OPENAI_API_KEY", ""):
-                result = generate_income_insights(_VALID_REQ)
+        with patch(f"{_SVC}._resolve_provider", return_value="openai"),              patch(f"{_SVC}.OPENAI_API_KEY", ""):
+            result = generate_income_chat(_CHAT_REQ)
         self.assertEqual(result.provider, "fallback")
 
     def test_llm_exception_falls_back(self):
-        with patch("app.services.income_insights._resolve_provider", return_value="openai"):
-            with patch("app.services.income_insights.OPENAI_API_KEY", "sk-test"):
-                with patch("app.services.income_insights._call_openai",
-                           side_effect=RuntimeError("timeout")):
-                    result = generate_income_insights(_VALID_REQ)
+        def boom(system, messages):
+            raise RuntimeError("timeout")
+
+        with patch(f"{_SVC}._resolve_provider", return_value="openai"),              patch(f"{_SVC}.OPENAI_API_KEY", "sk-test"),              patch.dict(f"{_SVC}._CHAT_CALL_FNS", {"openai": boom}):
+            result = generate_income_chat(_CHAT_REQ)
         self.assertEqual(result.provider, "fallback")
-
-    def test_json_parse_error_falls_back(self):
-        with patch("app.services.income_insights._resolve_provider", return_value="openai"):
-            with patch("app.services.income_insights.OPENAI_API_KEY", "sk-test"):
-                with patch("app.services.income_insights._call_openai",
-                           return_value="not valid json at all"):
-                    result = generate_income_insights(_VALID_REQ)
-        self.assertEqual(result.provider, "fallback")
-
-
-# ── TestFallbackLogic ────────────────────────────────────────────────────────
-
-class TestFallbackLogic(unittest.TestCase):
-    def test_fallback_returns_correct_provider(self):
-        result = _fallback_response(_VALID_REQ)
-        self.assertEqual(result.provider, "fallback")
-
-    def test_fallback_has_summary(self):
-        result = _fallback_response(_VALID_REQ)
-        self.assertTrue(len(result.summary) > 10)
-
-    def test_fallback_has_action_plan_keys(self):
-        result = _fallback_response(_VALID_REQ)
-        self.assertIn("next_3_months", result.action_plan)
-        self.assertIn("next_6_months", result.action_plan)
-        self.assertIn("next_12_months", result.action_plan)
-
-    def test_fallback_has_potential_countries(self):
-        result = _fallback_response(_VALID_REQ)
-        self.assertGreater(len(result.potential_countries), 0)
-
-    def test_fallback_has_disclaimer(self):
-        result = _fallback_response(_VALID_REQ)
-        self.assertIn("educational", result.disclaimer.lower())
-
-    def test_deficit_profile_mentions_budget(self):
-        deficit_req = IncomeInsightsRequest(
-            **{**_VALID_PAYLOAD, "monthly_income": 1000, "monthly_expenses": 1500}
-        )
-        result = _fallback_response(deficit_req)
-        self.assertIn("budget", result.action_plan["next_3_months"][0].lower())
-
-    def test_strong_savings_profile(self):
-        strong_req = IncomeInsightsRequest(
-            **{**_VALID_PAYLOAD, "monthly_income": 5000, "monthly_expenses": 1000}
-        )
-        result = _fallback_response(strong_req)
-        self.assertIn("strong", result.summary.lower())
-
-    def test_parse_llm_json_strips_markdown(self):
-        raw = '```json\n{"key": "value"}\n```'
-        parsed = _parse_llm_json(raw)
-        self.assertEqual(parsed["key"], "value")
-
-    def test_parse_llm_json_plain(self):
-        raw = '{"key": "value"}'
-        parsed = _parse_llm_json(raw)
-        self.assertEqual(parsed["key"], "value")
 
 
 # ── TestEndpointContract ─────────────────────────────────────────────────────
@@ -245,58 +194,40 @@ class TestEndpointContract(unittest.TestCase):
         self.engine.dispose()
         self.tmp.cleanup()
 
-    def test_valid_request_returns_200(self):
-        r = self.client.post("/api/v1/income/insights", json=_VALID_PAYLOAD)
+    def test_valid_request_returns_reply_and_provider(self):
+        with patch(f"{_SVC}._resolve_provider", return_value="fallback"):
+            r = self.client.post("/api/v1/income/chat", json=_CHAT_PAYLOAD)
         self.assertEqual(r.status_code, 200)
-
-    def test_response_has_required_fields(self):
-        r = self.client.post("/api/v1/income/insights", json=_VALID_PAYLOAD)
         body = r.json()
-        for field in ("summary", "income_benchmark", "action_plan",
-                      "potential_countries", "disclaimer", "provider"):
-            self.assertIn(field, body, f"Missing field: {field}")
+        self.assertEqual(body["provider"], "fallback")
+        self.assertTrue(body["reply"])
 
-    def test_action_plan_has_all_horizons(self):
-        r = self.client.post("/api/v1/income/insights", json=_VALID_PAYLOAD)
-        plan = r.json()["action_plan"]
-        self.assertIn("next_3_months", plan)
-        self.assertIn("next_6_months", plan)
-        self.assertIn("next_12_months", plan)
-
-    def test_provider_is_valid(self):
-        r = self.client.post("/api/v1/income/insights", json=_VALID_PAYLOAD)
-        provider = r.json()["provider"]
-        self.assertIn(provider, {"openai", "gemini", "groq", "fallback"})
-
-    def test_income_benchmark_is_list(self):
-        r = self.client.post("/api/v1/income/insights", json=_VALID_PAYLOAD)
-        self.assertIsInstance(r.json()["income_benchmark"], list)
-
-    def test_invalid_age_returns_422(self):
-        bad = {**_VALID_PAYLOAD, "age": 5}
-        r = self.client.post("/api/v1/income/insights", json=bad)
+    def test_invalid_profile_returns_422(self):
+        bad = {**_CHAT_PAYLOAD, "profile": {**_VALID_PAYLOAD, "age": 5}}
+        r = self.client.post("/api/v1/income/chat", json=bad)
         self.assertEqual(r.status_code, 422)
 
-    def test_negative_income_returns_422(self):
-        bad = {**_VALID_PAYLOAD, "monthly_income": -1}
-        r = self.client.post("/api/v1/income/insights", json=bad)
+    def test_empty_messages_returns_422(self):
+        r = self.client.post("/api/v1/income/chat", json={**_CHAT_PAYLOAD, "messages": []})
+        self.assertEqual(r.status_code, 422)
+
+    def test_bad_role_returns_422(self):
+        bad = {**_CHAT_PAYLOAD, "messages": [{"role": "system", "content": "x"}]}
+        r = self.client.post("/api/v1/income/chat", json=bad)
         self.assertEqual(r.status_code, 422)
 
     def test_unauthenticated_returns_200(self):
-        # Income insights is a public endpoint — no auth required.
+        # The income advisor chat is a public endpoint — no auth required.
         from app.main import app
         app.dependency_overrides.clear()
         client = TestClient(app)
-        r = client.post("/api/v1/income/insights", json=_VALID_PAYLOAD)
+        with patch(f"{_SVC}._resolve_provider", return_value="fallback"):
+            r = client.post("/api/v1/income/chat", json=_CHAT_PAYLOAD)
         self.assertEqual(r.status_code, 200)
 
-    def test_llm_failure_still_returns_200_with_fallback(self):
-        with patch("app.services.income_insights._call_openai",
-                   side_effect=RuntimeError("network error")):
-            with patch("app.services.income_insights.OPENAI_API_KEY", "sk-test"):
-                r = self.client.post("/api/v1/income/insights", json=_VALID_PAYLOAD)
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["provider"], "fallback")
+    def test_removed_insights_endpoint_is_gone(self):
+        r = self.client.post("/api/v1/income/insights", json=_VALID_PAYLOAD)
+        self.assertIn(r.status_code, {404, 405})
 
 
 if __name__ == "__main__":

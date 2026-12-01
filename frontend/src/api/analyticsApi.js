@@ -10,11 +10,6 @@ export const listIndicators = async () => {
   return res.data;
 };
 
-export const fetchObservations = async (params) => {
-  const res = await fastapiClient.get("/observations", { params });
-  return res.data;
-};
-
 export const fetchObservationsWithMeta = async (params, signal) => {
   const res = await fastapiClient.get("/observations", { params, signal });
   return {
@@ -37,16 +32,6 @@ export const createForecast = async ({ country, indicator, horizon_years }, sign
 
 export const fetchLatestForecast = async ({ country, indicator }, signal) => {
   const res = await fastapiClient.get("/forecast/latest", { params: { country, indicator }, signal });
-  return res.data;
-};
-
-export const explainChart = async (payload, signal) => {
-  const res = await fastapiClient.post("/analytics/chart/explain", payload, { signal, timeout: 30000 });
-  return res.data;
-};
-
-export const fetchIncomeInsights = async (payload, signal) => {
-  const res = await fastapiClient.post("/income/insights", payload, { signal, timeout: 30000 });
   return res.data;
 };
 
