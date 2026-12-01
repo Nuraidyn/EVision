@@ -2,14 +2,16 @@ import React, { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { resetPassword } from "../api/auth";
-import { PasswordStrengthMeter } from "../components/AuthPanel";
+import { PasswordInput, PasswordStrengthMeter } from "../components/AuthPanel";
+import SignInLink from "../components/SignInLink";
 import { useI18n } from "../context/I18nContext";
+import { validateNewPassword } from "../utils/passwordStrength";
 
-const ERROR_KEYS = {
+// Link problems end the flow (the user needs a new link).
+const LINK_ERROR_KEYS = {
   expired: "resetPwd.expired",
   already_used: "resetPwd.used",
   invalid: "resetPwd.invalid",
-  weak_password: "resetPwd.invalid",
 };
 
 export default function ResetPasswordPage() {
@@ -19,20 +21,22 @@ export default function ResetPasswordPage() {
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [status, setStatus] = useState("idle"); // idle | submitting | success | error
-  const [errorCode, setErrorCode] = useState(null);
-  const [localError, setLocalError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [status, setStatus] = useState("idle"); // idle | submitting | success | linkError
+  const [linkErrorCode, setLinkErrorCode] = useState(null);
+  const [formError, setFormError] = useState("");
+  const [serverMessages, setServerMessages] = useState([]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLocalError("");
+    setFormError("");
+    setServerMessages([]);
 
-    if (password.length < 8) {
-      setLocalError(t("auth.passwordTooShort"));
-      return;
-    }
-    if (password !== confirm) {
-      setLocalError(t("resetPwd.passwordsDoNotMatch"));
+    // Same client-side rules as registration.
+    const ruleError = validateNewPassword(password, confirm);
+    if (ruleError) {
+      setFormError(t(ruleError));
       return;
     }
 
@@ -41,19 +45,39 @@ export default function ResetPasswordPage() {
       await resetPassword(token, password);
       setStatus("success");
     } catch (err) {
-      const code = err?.response?.data?.code || "invalid";
-      setErrorCode(code);
-      setStatus("error");
+      const response = err?.response;
+      const code = response?.data?.code;
+      if (code && LINK_ERROR_KEYS[code]) {
+        setLinkErrorCode(code);
+        setStatus("linkError");
+        return;
+      }
+      if (code === "weak_password") {
+        setFormError(t("resetPwd.weak"));
+        const messages = response?.data?.messages;
+        setServerMessages(Array.isArray(messages) ? messages.map(String) : []);
+      } else if (response?.status === 429) {
+        setFormError(t("auth.rateLimited"));
+      } else if (!response) {
+        setFormError(t("auth.networkError"));
+      } else if (response.status >= 500) {
+        setFormError(t("auth.serverError"));
+      } else {
+        setFormError(t("auth.errorUnknown"));
+      }
+      setStatus("idle");
     }
   };
 
   if (!token) {
     return (
       <div className="panel max-w-md mx-auto mt-16 space-y-4">
-        <p className="text-sm text-rose-300">{t("resetPwd.invalid")}</p>
-        <Link to="/" className="text-xs text-muted hover:text-primary block">
-          {t("resetPwd.backToLogin")}
+        <h2 className="panel-title">{t("resetPwd.title")}</h2>
+        <p className="text-sm text-rose-300" role="alert">{t("resetPwd.missingToken")}</p>
+        <Link to="/forgot-password" className="btn-secondary inline-block">
+          {t("resetPwd.requestNew")}
         </Link>
+        <SignInLink>{t("resetPwd.backToLogin")}</SignInLink>
       </div>
     );
   }
@@ -63,62 +87,68 @@ export default function ResetPasswordPage() {
       <h2 className="panel-title">{t("resetPwd.title")}</h2>
 
       {status === "success" && (
-        <>
-          <div className="text-emerald-400 text-2xl">✓</div>
+        <div className="space-y-3" role="status">
+          <div className="text-emerald-400 text-2xl" aria-hidden="true">✓</div>
           <p className="text-sm">{t("resetPwd.success")}</p>
-          <Link to="/" className="btn-primary inline-block">{t("verifyPage.signIn")}</Link>
-        </>
+          <SignInLink className="btn-primary inline-block">{t("verifyPage.signIn")}</SignInLink>
+        </div>
       )}
 
-      {status === "error" && (
-        <>
-          <p className="text-sm text-rose-300">
-            {t(ERROR_KEYS[errorCode] || "resetPwd.invalid")}
+      {status === "linkError" && (
+        <div className="space-y-3">
+          <p className="text-sm text-rose-300" role="alert">
+            {t(LINK_ERROR_KEYS[linkErrorCode] || "resetPwd.invalid")}
           </p>
-          {(errorCode === "expired" || errorCode === "invalid") && (
-            <Link to="/forgot-password" className="btn-secondary inline-block">
-              {t("resetPwd.requestNew")}
-            </Link>
-          )}
-          <Link to="/" className="text-xs text-muted hover:text-primary block">
-            {t("resetPwd.backToLogin")}
+          <Link to="/forgot-password" className="btn-secondary inline-block">
+            {t("resetPwd.requestNew")}
           </Link>
-        </>
+          <SignInLink>{t("resetPwd.backToLogin")}</SignInLink>
+        </div>
       )}
 
       {(status === "idle" || status === "submitting") && (
         <form onSubmit={handleSubmit} className="space-y-3">
+          <p className="text-xs text-muted">{t("resetPwd.subtitle")}</p>
           <label className="label" htmlFor="reset-password">{t("resetPwd.newPassword")}</label>
-          <input
+          <PasswordInput
             id="reset-password"
-            className="input"
-            type="password"
+            name="newPassword"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-            autoComplete="new-password"
+            t={t}
+            show={showPassword}
+            onToggle={() => setShowPassword((v) => !v)}
           />
           <PasswordStrengthMeter password={password} t={t} />
 
           <label className="label" htmlFor="reset-confirm">{t("resetPwd.confirmPassword")}</label>
-          <input
+          <PasswordInput
             id="reset-confirm"
-            className="input"
-            type="password"
+            name="confirmNewPassword"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             required
-            autoComplete="new-password"
+            t={t}
+            show={showConfirm}
+            onToggle={() => setShowConfirm((v) => !v)}
           />
 
-          {localError && <p className="text-xs text-rose-300">{localError}</p>}
+          {formError && (
+            <div className="text-xs text-rose-300" role="alert">
+              <p>{formError}</p>
+              {serverMessages.length > 0 && (
+                <ul className="list-disc pl-4 mt-1">
+                  {serverMessages.map((m) => <li key={m}>{m}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
 
           <button className="btn-primary" type="submit" disabled={status === "submitting"}>
             {status === "submitting" ? t("auth.processing") : t("resetPwd.submit")}
           </button>
-          <Link to="/" className="text-xs text-muted hover:text-primary block">
-            {t("resetPwd.backToLogin")}
-          </Link>
+          <SignInLink>{t("resetPwd.backToLogin")}</SignInLink>
         </form>
       )}
     </div>

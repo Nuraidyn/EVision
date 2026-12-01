@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { resendVerification } from "../api/auth";
 import AuthContext from "../context/AuthContext";
 import { useI18n } from "../context/I18nContext";
-import { assessPasswordStrength } from "../utils/passwordStrength";
+import { assessPasswordStrength, validateNewPassword } from "../utils/passwordStrength";
 import GoogleLoginButton from "./GoogleLoginButton";
 
 const REDIRECT_KEY = "ewp_redirect";
@@ -110,7 +110,7 @@ export function PasswordStrengthMeter({ password, t }) {
 
 /* ── password field with show/hide toggle ────────────────── */
 
-function PasswordInput({ name, value, onChange, required, t, show, onToggle, id }) {
+export function PasswordInput({ name, value, onChange, required, t, show, onToggle, id }) {
   return (
     <div className="relative">
       <input
@@ -138,7 +138,12 @@ function PasswordInput({ name, value, onChange, required, t, show, onToggle, id 
 
 /* ── main component ──────────────────────────────────────── */
 
-export default function AuthPanel({ onAuthSuccess }) {
+/**
+ * onAuthSuccess: called after sign-in / sign-out.
+ * onNavigate: called when the user follows a link that leaves the panel
+ *   (e.g. "Forgot password?"), so a hosting modal can close itself.
+ */
+export default function AuthPanel({ onAuthSuccess, onNavigate }) {
   const { user, authStatus, login, loginWithGoogle, register, logout, agreement } = useContext(AuthContext);
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -153,6 +158,8 @@ export default function AuthPanel({ onAuthSuccess }) {
     acceptAgreement: false,
   });
   const [message, setMessage] = useState("");
+  // Shown after a wrong-credentials login: points to password recovery.
+  const [showForgotHint, setShowForgotHint] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   // verifyMode = null | { email: string } — show verification prompt
@@ -169,6 +176,7 @@ export default function AuthPanel({ onAuthSuccess }) {
   const switchMode = (next) => {
     setMode(next);
     setMessage("");
+    setShowForgotHint(false);
     setGoogleError("");
     setVerifyMode(null);
     setShowPassword(false);
@@ -193,6 +201,7 @@ export default function AuthPanel({ onAuthSuccess }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setMessage("");
+    setShowForgotHint(false);
 
     if (mode === "login") {
       const result = await login({
@@ -207,6 +216,7 @@ export default function AuthPanel({ onAuthSuccess }) {
         const base = t(result.error?.msgKey ?? "auth.errorUnknown");
         const detail = result.error?.detail;
         setMessage(detail ? `${base} ${detail}` : base);
+        setShowForgotHint(result.error?.code === "invalid_credentials");
       } else {
         onAuthSuccess?.();
         const redirect = sessionStorage.getItem(REDIRECT_KEY);
@@ -216,13 +226,10 @@ export default function AuthPanel({ onAuthSuccess }) {
         }
       }
     } else {
-      // Frontend validation before hitting the backend
-      if (formState.password.length < 8) {
-        setMessage(t("auth.passwordTooShort"));
-        return;
-      }
-      if (formState.password !== formState.confirmPassword) {
-        setMessage(t("auth.passwordsDoNotMatch"));
+      // Frontend validation before hitting the backend (same rules as reset)
+      const ruleError = validateNewPassword(formState.password, formState.confirmPassword);
+      if (ruleError) {
+        setMessage(t(ruleError));
         return;
       }
       const result = await register({
@@ -346,7 +353,11 @@ export default function AuthPanel({ onAuthSuccess }) {
 
         {mode === "login" && (
           <div className="flex justify-end">
-            <Link to="/forgot-password" className="text-xs text-muted hover:text-primary">
+            <Link
+              to="/forgot-password"
+              className="text-xs text-muted hover:text-primary"
+              onClick={() => onNavigate?.()}
+            >
               {t("auth.forgotPassword")}
             </Link>
           </div>
@@ -394,15 +405,23 @@ export default function AuthPanel({ onAuthSuccess }) {
         {message && (
           <p className="text-xs text-rose-200/90">{message}</p>
         )}
+        {mode === "login" && showForgotHint && (
+          <p className="text-xs text-muted" data-testid="forgot-hint">
+            {t("auth.forgotHint")}{" "}
+            <Link
+              to="/forgot-password"
+              className="text-accent underline underline-offset-2 hover:text-primary"
+              onClick={() => onNavigate?.()}
+            >
+              {t("auth.forgotHintLink")}
+            </Link>
+          </p>
+        )}
       </form>
 
-      <div className="relative flex items-center my-3">
-        <div className="flex-grow border-t border-surface-2" />
-        <span className="mx-3 text-xs text-faint select-none">{t("auth.orDivider")}</span>
-        <div className="flex-grow border-t border-surface-2" />
-      </div>
-
+      {/* Renders nothing when VITE_GOOGLE_CLIENT_ID is not set. */}
       <GoogleLoginButton
+        className="mt-4"
         onSuccess={handleGoogleSuccess}
         onError={() => setGoogleError(t("auth.googleError"))}
       />

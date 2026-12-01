@@ -22,7 +22,7 @@ function loadGISScript(onLoad) {
   document.head.appendChild(script);
 }
 
-export default function GoogleLoginButton({ onSuccess, onError }) {
+export default function GoogleLoginButton({ onSuccess, onError, className = "" }) {
   const containerRef = useRef(null);
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
@@ -56,5 +56,11 @@ export default function GoogleLoginButton({ onSuccess, onError }) {
 
   if (!clientId) return null;
 
-  return <div ref={containerRef} className="w-full" data-testid="google-button-container" />;
+  return (
+    <div
+      ref={containerRef}
+      className={`w-full ${className}`.trim()}
+      data-testid="google-button-container"
+    />
+  );
 }

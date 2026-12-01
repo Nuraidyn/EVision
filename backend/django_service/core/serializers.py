@@ -1,4 +1,6 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .models import AgreementAcceptance, AnalysisPreset, UserAgreement
@@ -13,12 +15,23 @@ class RegisterSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, min_length=8)
     accept_agreement = serializers.BooleanField()
 
+    def validate_username(self, value):
+        if User.objects.filter(username=value).exists():
+            raise serializers.ValidationError("A user with that username already exists.")
+        return value
+
     def validate(self, attrs):
         agreement = get_active_agreement()
         if agreement and not attrs.get("accept_agreement"):
             raise serializers.ValidationError(
                 "Active user agreement must be accepted before registration."
             )
+        # Same password rules as password reset (AUTH_PASSWORD_VALIDATORS).
+        candidate = User(username=attrs.get("username", ""), email=attrs.get("email", ""))
+        try:
+            validate_password(attrs.get("password", ""), user=candidate)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"password": list(exc.messages)})
         return attrs
 
     def create(self, validated_data):
@@ -74,7 +87,10 @@ class ForgotPasswordSerializer(serializers.Serializer):
 
 class ResetPasswordSerializer(serializers.Serializer):
     token = serializers.CharField()
-    new_password = serializers.CharField(write_only=True, min_length=8)
+    # Strength is checked by Django's AUTH_PASSWORD_VALIDATORS in
+    # reset_password_detailed (same rules as registration), which returns
+    # code "weak_password" plus the validator messages.
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
 
 
 class AnalysisPresetSerializer(serializers.ModelSerializer):

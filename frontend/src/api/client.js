@@ -14,6 +14,25 @@ export const djangoPublicClient = axios.create({
   withCredentials: true,
 });
 
+// Tell Django which UI language is active, so transactional emails (password
+// reset, email verification) are sent in that language. Accept-Language is a
+// CORS-safelisted header. Values: en | ru | kz (Django maps kz -> Kazakh).
+const withUiLanguage = (config) => {
+  try {
+    const lang = window.localStorage.getItem("ewp_language");
+    if (lang && config.headers && typeof config.headers.set === "function") {
+      config.headers.set("Accept-Language", lang);
+    } else if (lang && config.headers) {
+      config.headers["Accept-Language"] = lang;
+    }
+  } catch {
+    // localStorage unavailable: the browser's own Accept-Language is used.
+  }
+  return config;
+};
+djangoClient.interceptors.request.use(withUiLanguage);
+djangoPublicClient.interceptors.request.use(withUiLanguage);
+
 export const fastapiClient = axios.create({
   baseURL: import.meta.env.VITE_FASTAPI_URL || "http://127.0.0.1:8001/api/v1",
   timeout: 15000,

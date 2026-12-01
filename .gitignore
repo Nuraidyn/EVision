@@ -144,8 +144,11 @@ __pycache__/
 *.pyo
 .python-version
 .venv/
+.venv-dev/
 venv/
 ENV/
+# Dev emails written by Django's file backend (password reset / verification links)
+backend/django_service/sent_emails/
 env/
 *.sqlite3
 *.db

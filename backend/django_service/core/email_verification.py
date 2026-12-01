@@ -1,9 +1,9 @@
 """
 Email verification helpers.
 
-Dev mode  (EMAIL_BACKEND=console.EmailBackend): Django prints the email to
-stdout automatically; we also emit a logger.info line so the URL is easy to
-grep from test output.
+Dev mode: settings route the console backend to the file backend, so every
+outgoing email is written to ``backend/django_service/sent_emails/``; the URL
+is also logged at INFO level.
 
 Prod mode: EMAIL_BACKEND=smtp.EmailBackend — standard SMTP.
 """
@@ -15,6 +15,7 @@ from django.conf import settings
 from django.core.mail import send_mail
 from django.utils import timezone
 
+from .emails import build_email
 from .models import EmailVerificationToken
 
 logger = logging.getLogger(__name__)
@@ -28,19 +29,14 @@ def create_verification_token(user) -> EmailVerificationToken:
     return EmailVerificationToken.objects.create(user=user, expires_at=expires_at)
 
 
-def send_verification_email(user, token: EmailVerificationToken) -> None:
-    verify_url = f"{_FRONTEND_URL()}/verify-email?token={token.token}"
-    subject = "Verify your email — EVision"
-    body = (
-        f"Hi {user.username},\n\n"
-        f"Click the link below to verify your email address:\n"
-        f"{verify_url}\n\n"
-        f"The link expires in {_TTL_HOURS()} hours.\n\n"
-        f"If you did not register on EVision, please ignore this email."
+def send_verification_email(user, token: EmailVerificationToken, language: str | None = None) -> None:
+    verify_url = f"{_FRONTEND_URL().rstrip('/')}/verify-email?token={token.token}"
+    subject, body = build_email(
+        "verify", language, username=user.username, url=verify_url, ttl=_TTL_HOURS()
     )
 
-    is_console = "console" in getattr(settings, "EMAIL_BACKEND", "console")
-    if is_console:
+    backend = getattr(settings, "EMAIL_BACKEND", "")
+    if "console" in backend or "filebased" in backend:
         logger.info("[DEV] Verification link for '%s': %s", user.username, verify_url)
 
     try:

@@ -43,7 +43,7 @@ export default function AuthModal({ isOpen, onClose }) {
             <path d="M18 6L6 18" />
           </svg>
         </button>
-        <AuthPanel onAuthSuccess={onClose} />
+        <AuthPanel onAuthSuccess={onClose} onNavigate={onClose} />
       </div>
     </div>
   );

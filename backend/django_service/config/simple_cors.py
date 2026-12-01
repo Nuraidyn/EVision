@@ -20,7 +20,7 @@ class SimpleCORSMiddleware:
             response["Access-Control-Allow-Origin"] = origin
             response["Vary"] = "Origin"
             response["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-            response["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+            response["Access-Control-Allow-Headers"] = "Authorization, Content-Type, Accept-Language"
             response["Access-Control-Allow-Credentials"] = "true"
 
         return response

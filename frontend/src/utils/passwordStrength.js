@@ -32,3 +32,18 @@ export function assessPasswordStrength(password) {
 
   return { level, score, checks };
 }
+
+/**
+ * Client-side rules for a new password, shared by registration and password
+ * reset so both forms behave identically. The backend additionally applies
+ * Django's AUTH_PASSWORD_VALIDATORS (common / numeric / similar to username)
+ * and its messages are shown to the user.
+ * Returns an i18n key for the first failing rule, or null when valid.
+ */
+export const MIN_PASSWORD_LENGTH = 8;
+
+export function validateNewPassword(password, confirmPassword) {
+  if ((password || "").length < MIN_PASSWORD_LENGTH) return "auth.passwordTooShort";
+  if (password !== confirmPassword) return "auth.passwordsDoNotMatch";
+  return null;
+}

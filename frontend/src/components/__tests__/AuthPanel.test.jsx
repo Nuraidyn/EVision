@@ -290,3 +290,97 @@ describe("AuthPanel password strength meter", () => {
     expect(screen.queryByText(/^Strong$/i)).toBeNull();
   });
 });
+
+/* ── password recovery entry points ──────────────────────── */
+
+describe("AuthPanel password recovery", () => {
+  beforeEach(() => {
+    window.localStorage.setItem("ewp_language", "en");
+  });
+
+  it("does not render a lonely 'or' divider", () => {
+    renderPanel(makeAuthCtx());
+    expect(screen.queryByText(/^or$/i)).toBeNull();
+  });
+
+  it("does not render the divider in Russian or Kazakh either", () => {
+    for (const [lang, word] of [["ru", /^или$/i], ["kz", /^немесе$/i]]) {
+      window.localStorage.setItem("ewp_language", lang);
+      const { unmount } = renderPanel(makeAuthCtx());
+      expect(screen.queryByText(word)).toBeNull();
+      unmount();
+    }
+  });
+
+  it("shows 'Forgot password?' link to /forgot-password in login mode only", async () => {
+    renderPanel(makeAuthCtx());
+    const link = screen.getByRole("link", { name: /forgot password\?/i });
+    expect(link).toHaveAttribute("href", "/forgot-password");
+    await switchToRegister();
+    expect(screen.queryByRole("link", { name: /forgot password\?/i })).toBeNull();
+  });
+
+  it("calls onNavigate when the forgot link is followed (closes the modal)", async () => {
+    const onNavigate = vi.fn();
+    renderPanel(makeAuthCtx(), { onNavigate });
+    await userEvent.click(screen.getByRole("link", { name: /forgot password\?/i }));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a 'Restore access' hint after wrong credentials", async () => {
+    const ctx = makeAuthCtx({
+      login: vi.fn().mockResolvedValue({
+        ok: false,
+        error: { code: "invalid_credentials", msgKey: "auth.invalidCredentials", detail: null },
+      }),
+    });
+    renderPanel(ctx);
+    expect(screen.queryByTestId("forgot-hint")).toBeNull();
+    await fillLoginForm();
+    const hint = await screen.findByTestId("forgot-hint");
+    expect(hint).toHaveTextContent(/forgot your password\?/i);
+    const link = screen.getByRole("link", { name: /restore access/i });
+    expect(link).toHaveAttribute("href", "/forgot-password");
+  });
+
+  it("does not show the recovery hint for non-credential errors", async () => {
+    const ctx = makeAuthCtx({
+      login: vi.fn().mockResolvedValue({
+        ok: false,
+        error: { code: "rate_limited", msgKey: "auth.rateLimited", detail: null },
+      }),
+    });
+    renderPanel(ctx);
+    await fillLoginForm();
+    await screen.findByText(/Too many attempts/i);
+    expect(screen.queryByTestId("forgot-hint")).toBeNull();
+  });
+
+  it("hides the hint when switching to register", async () => {
+    const ctx = makeAuthCtx({
+      login: vi.fn().mockResolvedValue({
+        ok: false,
+        error: { code: "invalid_credentials", msgKey: "auth.invalidCredentials", detail: null },
+      }),
+    });
+    renderPanel(ctx);
+    await fillLoginForm();
+    await screen.findByTestId("forgot-hint");
+    await switchToRegister();
+    expect(screen.queryByTestId("forgot-hint")).toBeNull();
+  });
+
+  it("shows the resend-verification prompt when login is blocked by an unverified email", async () => {
+    const ctx = makeAuthCtx({
+      login: vi.fn().mockResolvedValue({
+        ok: false,
+        error: { code: "email_not_verified", msgKey: "auth.emailNotVerified", email: "a@b.c" },
+      }),
+    });
+    renderPanel(ctx);
+    await fillLoginForm();
+    expect(
+      await screen.findByRole("button", { name: /resend verification email/i })
+    ).toBeInTheDocument();
+  });
+});

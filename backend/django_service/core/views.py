@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.utils import translation
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -10,7 +11,8 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .email_verification import create_verification_token, send_verification_email, verify_token
 from .models import AgreementAcceptance, AnalysisPreset
-from .password_reset import create_reset_token, reset_password, send_reset_email
+from .emails import language_from_request
+from .password_reset import create_reset_token, reset_password_detailed, send_reset_email
 from .serializers import (
     AgreementSerializer,
     AnalysisPresetSerializer,
@@ -67,12 +69,14 @@ class RegisterView(APIView):
 
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        # Validation messages (incl. password rules) in the UI language.
+        with translation.override(language_from_request(request) or "en"):
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         user = serializer.save()
 
         token = create_verification_token(user)
-        send_verification_email(user, token)
+        send_verification_email(user, token, language_from_request(request))
 
         return Response(
             {
@@ -120,6 +124,30 @@ class CustomTokenView(TokenObtainPairView):
         return response
 
 
+def _refresh_issued_before_password_change(refresh_token: str) -> bool:
+    """
+    True when the refresh token predates the user's last password reset.
+    Rotated refresh tokens are not tracked as OutstandingToken rows by
+    simplejwt, so blacklisting alone cannot revoke them; the pwd_changed_at
+    claim (copied on rotation) is compared with the profile instead. The
+    signature is verified afterwards by TokenRefreshSerializer.
+    """
+    from rest_framework_simplejwt.tokens import RefreshToken
+
+    try:
+        payload = RefreshToken(refresh_token, verify=False).payload
+    except (TokenError, InvalidToken):
+        return False
+    user_id = payload.get("user_id")
+    if user_id is None:
+        return False
+    user = User.objects.filter(id=user_id).select_related("profile").first()
+    changed_at = getattr(getattr(user, "profile", None), "password_changed_at", None)
+    if changed_at is None:
+        return False
+    return int(changed_at.timestamp()) > int(payload.get("pwd_changed_at", 0) or 0)
+
+
 class CookieTokenRefreshView(APIView):
     """
     Reads the refresh token from the httpOnly cookie, rotates it, and returns
@@ -140,6 +168,8 @@ class CookieTokenRefreshView(APIView):
 
         serializer = TokenRefreshSerializer(data={"refresh": refresh_token})
         try:
+            if _refresh_issued_before_password_change(refresh_token):
+                raise InvalidToken("Token invalidated after password change.")
             serializer.is_valid(raise_exception=True)
         except (TokenError, InvalidToken):
             response = Response(
@@ -193,20 +223,25 @@ class ResendVerificationView(APIView):
         email = serializer.validated_data.get("email", "")
         username = serializer.validated_data.get("username", "")
 
-        user = None
-        try:
-            if email:
-                user = User.objects.select_related("profile").get(email=email)
-            elif username:
-                user = User.objects.select_related("profile").get(username=username)
-        except User.DoesNotExist:
-            pass
+        # Emails are not unique in auth.User, so look up every matching account
+        # (case-insensitive) instead of .get(), which could raise and leak a 500.
+        if email:
+            users = User.objects.select_related("profile").filter(
+                email__iexact=email, is_active=True
+            )
+        else:
+            users = User.objects.select_related("profile").filter(
+                username=username, is_active=True
+            )
 
-        if user and user.email:
+        language = language_from_request(request)
+        for user in users:
+            if not user.email:
+                continue
             profile = getattr(user, "profile", None)
             if profile and not profile.is_email_verified:
                 token = create_verification_token(user)
-                send_verification_email(user, token)
+                send_verification_email(user, token, language)
 
         # Always 200 — prevents user enumeration
         return Response(
@@ -282,13 +317,13 @@ class ForgotPasswordView(APIView):
             )
 
         email = serializer.validated_data["email"]
-        try:
-            user = User.objects.select_related("profile").get(email=email)
-            if user.email:
-                token = create_reset_token(user)
-                send_reset_email(user, token)
-        except User.DoesNotExist:
-            pass
+        # Case-insensitive, and safe when several accounts share one email
+        # (auth.User does not enforce unique emails): each gets its own link.
+        language = language_from_request(request)
+        users = User.objects.filter(email__iexact=email, is_active=True).exclude(email="")
+        for user in users:
+            token = create_reset_token(user)
+            send_reset_email(user, token, language)
 
         return Response(
             {"detail": "If the email exists, a reset link has been sent."},
@@ -315,15 +350,16 @@ class ResetPasswordView(APIView):
         token_str = serializer.validated_data["token"]
         new_password = serializer.validated_data["new_password"]
 
-        ok, user, error_code = reset_password(token_str, new_password)
+        with translation.override(language_from_request(request) or "en"):
+            ok, user, error_code, messages = reset_password_detailed(token_str, new_password)
         if not ok:
-            return Response(
-                {
-                    "code": error_code,
-                    "detail": _RESET_ERRORS.get(error_code, "Password reset failed."),
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            body = {
+                "code": error_code,
+                "detail": _RESET_ERRORS.get(error_code, "Password reset failed."),
+            }
+            if messages:
+                body["messages"] = messages
+            return Response(body, status=status.HTTP_400_BAD_REQUEST)
 
         return Response(
             {"detail": "Password reset successfully. You can now log in."},

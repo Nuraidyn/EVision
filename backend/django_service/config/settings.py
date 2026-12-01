@@ -5,6 +5,17 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Load the project-root .env (and an optional service-level .env) the same way
+# FastAPI does, so both services share DJANGO_SECRET_KEY (JWT signing) and the
+# email settings. Real environment variables always win (override=False).
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(BASE_DIR.parent.parent / ".env", override=False)
+    load_dotenv(BASE_DIR / ".env", override=False)
+except ImportError:  # python-dotenv is in requirements-django.txt
+    pass
+
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "dev-secret-key")
 DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
 
@@ -151,21 +162,54 @@ REST_FRAMEWORK = {
 }
 
 # ── Email ────────────────────────────────────────────────────────────────────
-# Default: console backend (prints to stdout) — safe for local dev.
-# Set EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend in prod.
-EMAIL_BACKEND = os.getenv(
-    "EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
-)
-EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
-EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
-EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "1") == "1"
+# EMAIL_BACKEND accepts a short alias (smtp | console | file | locmem) or a
+# full dotted path. Default: console.
+#
+# Development (APP_ENV=development or DJANGO_DEBUG=1): console and file are
+# both written to EMAIL_FILE_PATH (default backend/django_service/sent_emails/,
+# gitignored), one .log file per email, so password-reset and verification
+# links can be opened without an SMTP server. Set EMAIL_DEV_TO_FILE=0 to keep
+# the plain console backend.
+#
+# Production: EMAIL_BACKEND=smtp plus EMAIL_HOST / EMAIL_PORT / EMAIL_USE_TLS
+# (or EMAIL_USE_SSL) / EMAIL_HOST_USER / EMAIL_HOST_PASSWORD /
+# DEFAULT_FROM_EMAIL (see .env.example).
+_EMAIL_BACKEND_ALIASES = {
+    "smtp": "django.core.mail.backends.smtp.EmailBackend",
+    "console": "django.core.mail.backends.console.EmailBackend",
+    "file": "django.core.mail.backends.filebased.EmailBackend",
+    "filebased": "django.core.mail.backends.filebased.EmailBackend",
+    "locmem": "django.core.mail.backends.locmem.EmailBackend",
+}
+_email_backend_raw = (os.getenv("EMAIL_BACKEND", "") or "console").strip()
+EMAIL_BACKEND = _EMAIL_BACKEND_ALIASES.get(_email_backend_raw.lower(), _email_backend_raw)
+EMAIL_FILE_PATH = os.getenv("EMAIL_FILE_PATH", "") or str(BASE_DIR / "sent_emails")
+_IS_DEV = _APP_ENV == "development" or DEBUG
+if (
+    _IS_DEV
+    and os.getenv("EMAIL_DEV_TO_FILE", "1") == "1"
+    and EMAIL_BACKEND == _EMAIL_BACKEND_ALIASES["console"]
+):
+    EMAIL_BACKEND = _EMAIL_BACKEND_ALIASES["file"]
+if _APP_ENV == "production" and EMAIL_BACKEND != _EMAIL_BACKEND_ALIASES["smtp"]:
+    warnings.warn(
+        "EMAIL_BACKEND is not SMTP in production: password-reset and verification "
+        "emails will not reach users. Set EMAIL_BACKEND=smtp and the EMAIL_* keys.",
+        stacklevel=1,
+    )
+EMAIL_HOST = os.getenv("EMAIL_HOST", "") or "smtp.gmail.com"
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "") or "587")
+EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "0") == "1"
+# TLS and SSL are mutually exclusive in Django; SSL wins when both are set.
+EMAIL_USE_TLS = (os.getenv("EMAIL_USE_TLS", "") or "1") == "1" and not EMAIL_USE_SSL
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "noreply@evision.app")
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "") or "10")
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "") or "noreply@evision.app"
 
 # ── Email verification ────────────────────────────────────────────────────────
 # URL used to build the verification link sent to the user's inbox.
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+FRONTEND_URL = (os.getenv("FRONTEND_URL", "") or "http://localhost:5173").rstrip("/")
 EMAIL_VERIFICATION_TTL_HOURS = int(os.getenv("EMAIL_VERIFICATION_TTL_HOURS", "24"))
 PASSWORD_RESET_TTL_MINUTES = int(os.getenv("PASSWORD_RESET_TTL_MINUTES", "60"))
 
