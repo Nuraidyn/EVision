@@ -19,10 +19,11 @@ export default function AppLayout() {
   const { authModalOpen, openAuthModal, closeAuthModal } = useUI();
 
   useEffect(() => {
-    if (authStatus.expired && !authModalOpen) {
+    // Open the sign-in form once per expiry; closing it must not reopen it.
+    if (authStatus.expired) {
       openAuthModal();
     }
-  }, [authStatus.expired, authModalOpen, openAuthModal]);
+  }, [authStatus.expired, openAuthModal]);
 
   return (
     <div className="min-h-screen bg-canvas overflow-x-hidden">

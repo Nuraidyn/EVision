@@ -10,7 +10,7 @@ import {
   registerUser,
   silentRefresh,
 } from "../api/auth";
-import { setAuthToken } from "../api/client";
+import { setAuthToken, setSessionExpiredHandler } from "../api/client";
 import { parseAuthError } from "../utils/parseAuthError";
 
 const AuthContext = createContext(null);
@@ -52,6 +52,14 @@ export function AuthProvider({ children }) {
     loadAgreement();
     loadUser();
   }, [loadAgreement, loadUser]);
+
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      setUser(null);
+      setAuthStatus({ loading: false, error: "", expired: true });
+    });
+    return () => setSessionExpiredHandler(null);
+  }, []);
 
   const login = useCallback(async (credentials) => {
     setAuthStatus({ loading: true, error: "" });

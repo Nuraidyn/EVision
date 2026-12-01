@@ -57,6 +57,14 @@ export const setAuthToken = (token) => {
 let _isRefreshing = false;
 let _waitQueue = [];
 
+// Called once when a signed-in session can no longer be refreshed (e.g. the
+// password was reset elsewhere, which revokes all sessions). AuthContext
+// registers a handler that clears the user and prompts for a new sign-in.
+let _onSessionExpired = null;
+export const setSessionExpiredHandler = (handler) => {
+  _onSessionExpired = handler;
+};
+
 const _drainQueue = (error, token) => {
   _waitQueue.forEach(({ resolve, reject }) => (error ? reject(error) : resolve(token)));
   _waitQueue = [];
@@ -96,7 +104,10 @@ const _addRefreshInterceptor = (client) => {
         return client(original);
       } catch (refreshError) {
         _drainQueue(refreshError, null);
+        // Anonymous visitors have no token: a failed refresh is not an expiry.
+        const hadSession = Boolean(fastapiClient.defaults.headers.common.Authorization);
         setAuthToken(null);
+        if (hadSession && _onSessionExpired) _onSessionExpired();
         return Promise.reject(refreshError);
       } finally {
         _isRefreshing = false;
