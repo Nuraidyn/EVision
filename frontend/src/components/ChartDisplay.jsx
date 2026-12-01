@@ -112,10 +112,8 @@ const resolveCountryName = (code, catalogNames, appLang) => {
   }
 };
 
-/* Legend name bubble: shown after holding the cursor on a legend item,
-   or immediately on click/tap (auto-hides after a few seconds). */
+/* Legend name bubble: shown after holding the cursor on a legend item. */
 const LEGEND_HOLD_MS = 450;
-const LEGEND_PINNED_MS = 4000;
 
 /** Bubble anchor (top-centre of the legend item) in chart-container coordinates. */
 const legendItemAnchor = (legend, index) => {
@@ -267,15 +265,11 @@ export default function ChartDisplay({ datasets, chartType, viewMode, appear, in
   };
   useEffect(() => clearLegendTimer, []);
 
-  const showLegendName = (legend, index, { pinned }) => {
+  const showLegendName = (legend, index) => {
     const anchor = legendItemAnchor(legend, index);
     const text = legend.chart.data.datasets[index]?.fullName;
     if (!anchor || !text) return;
     setLegendName({ index, text, ...anchor });
-    if (pinned) {
-      clearLegendTimer();
-      legendTimerRef.current = setTimeout(() => setLegendName(null), LEGEND_PINNED_MS);
-    }
   };
 
   /* Local chart type — syncs from prop but toolbar can override */
@@ -404,21 +398,13 @@ export default function ChartDisplay({ datasets, chartType, viewMode, appear, in
           padding: 16,
           font: { size: 12 },
         },
-        // Show the full country name instead of toggling the series.
-        onClick: (evt, item, legend) => {
-          if (legendName?.index === item.datasetIndex) {
-            clearLegendTimer();
-            setLegendName(null);
-            return;
-          }
-          showLegendName(legend, item.datasetIndex, { pinned: true });
-        },
+        // Click keeps Chart.js's default (hide/show the series); hovering shows the full name.
         onHover: (evt, item, legend) => {
           if (evt.native?.target) evt.native.target.style.cursor = "pointer";
           if (legendName?.index === item.datasetIndex) return;
           clearLegendTimer();
           legendTimerRef.current = setTimeout(
-            () => showLegendName(legend, item.datasetIndex, { pinned: false }),
+            () => showLegendName(legend, item.datasetIndex),
             LEGEND_HOLD_MS,
           );
         },
